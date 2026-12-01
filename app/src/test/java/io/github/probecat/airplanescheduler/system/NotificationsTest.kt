@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.system
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Intent
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.Boundary.Started
@@ -31,6 +32,19 @@ class NotificationsTest {
         assertEquals(listOf(Notifier.POSTPONE, Notifier.SKIP), device.buttons(notice))
         device.tap(notice, Notifier.SKIP)
         assertEquals(1, device.schedules.single().skipped.size)
+        assertNull(device.notice(1))
+    }
+
+    @Test
+    fun `a dismissal saved before notice phases still holds`() {
+        device.save(soon)
+        val key = checkNotNull(device.notice(1)?.extras?.getString(Notifier.KEY))
+        val legacyKey = key.replace(", phase=UPCOMING)", ")")
+        Notifier.dismissed(device.app, 1, legacyKey)
+        device.app.getSystemService(NotificationManager::class.java).cancel("schedule", 1)
+        Notifier.forgetPosts()
+
+        Notifier.refresh(device.app)
         assertNull(device.notice(1))
     }
 
