@@ -132,11 +132,10 @@ object Notifier {
         )
     }
 
-    fun refresh(context: Context) {
+    fun refresh(context: Context, now: LocalDateTime = LocalDateTime.now()) {
         val app = App.from(context)
         if (!canPost(app)) return
         val manager = NotificationManagerCompat.from(app)
-        val now = LocalDateTime.now()
         val wanted = wanted(app, now)
         val active = manager.activeNotifications
         val posted = posted(active, TAG, latest)

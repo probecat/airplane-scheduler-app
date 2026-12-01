@@ -1,8 +1,9 @@
 package io.github.probecat.airplanescheduler.system
 
 import android.app.Notification
-import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.Boundary.Started
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 // What the posted notifications offer, and what their buttons do when the app receives them.
 @RunWith(RobolectricTestRunner::class)
@@ -37,16 +39,33 @@ class NotificationsTest {
     }
 
     @Test
-    fun `a dismissal saved before notice phases still holds`() {
-        device.save(soon)
-        val key = checkNotNull(device.notice(1)?.extras?.getString(Notifier.KEY))
-        val legacyKey = key.replace(", phase=UPCOMING)", ")")
-        Notifier.dismissed(device.app, 1, legacyKey)
-        device.app.getSystemService(NotificationManager::class.java).cancel("schedule", 1)
-        Notifier.forgetPosts()
+    @Config(qualifiers = "en-rUS")
+    fun `a dismissal saved by the previous release still holds`() {
+        val now = LocalDateTime.of(2026, 10, 9, 22, 30)
+        val schedule = Schedule(
+            id = 1,
+            name = "Evening",
+            start = 23 * 60,
+            end = 7 * 60,
+            days = emptySet(),
+            date = now.toLocalDate(),
+        )
+        Settings.System.putString(device.app.contentResolver, Settings.System.TIME_12_24, "24")
+        device.app.settings.update { it.copy(postponeMinutes = 30, alertMinutes = 60) }
+        device.app.schedules.replaceAll(listOf(schedule))
+        // Captured from the v4.1 Notifier at e471f8a with these inputs.
+        val v41Key = "Content(kind=NOTICE, channel=schedules_v2, subject=Evening, text=Starts at 23:00, " +
+            "date=2026-10-09, actions=[Action(action=io.github.probecat.airplanescheduler.POSTPONE, " +
+            "label=Postpone 30\u00A0min), Action(action=io.github.probecat.airplanescheduler.SKIP, label=Skip)], " +
+            "until=null, minutes=30, changes=Changes(airplane=false, wifi=false), plain=null)"
+        device.app.getSharedPreferences("notifications", Context.MODE_PRIVATE).edit().putString("1", v41Key).apply()
 
-        Notifier.refresh(device.app)
+        Notifier.refresh(device.app, now)
         assertNull(device.notice(1))
+
+        device.app.schedules.replaceAll(listOf(schedule.copy(name = "Late evening")))
+        Notifier.refresh(device.app, now)
+        assertNotNull(device.notice(1))
     }
 
     @Test
