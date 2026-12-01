@@ -4,8 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
-import io.github.probecat.airplanescheduler.core.ScheduleEdits
-import io.github.probecat.airplanescheduler.core.ScheduleStatus
+import io.github.probecat.airplanescheduler.core.Notice
 import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -38,41 +37,20 @@ class NotificationReceiver : BroadcastReceiver() {
 
     // False when the tap is no longer offered and did nothing.
     private suspend fun act(app: App, id: Long, intent: Intent): Boolean {
-        val schedule = app.schedules.get(id) ?: return false
-        val date = intent.getStringExtra(Notifier.DATE)?.let(LocalDate::parse) ?: return false
-        val now = LocalDateTime.now()
-        val status = ScheduleUpdater.status(app, schedule, now)
-        val all = app.schedules.all
-        return when (intent.action) {
-            Notifier.SKIP, Notifier.END -> if (status?.allows(Action.SKIP, date) == true) {
-                val missed = (status as? ScheduleStatus.Running)?.missed == true
-                ScheduleUpdater.commit(app, ScheduleEdits.skip(all, schedule, now, missed))
-                true
-            } else {
-                false
-            }
-            Notifier.POSTPONE -> if (status?.allows(Action.POSTPONE, date) == true) {
-                ScheduleUpdater.commit(
-                    app,
-                    ScheduleEdits.postpone(all, schedule, now, intent.getIntExtra(Notifier.MINUTES, 0)),
-                )
-                true
-            } else {
-                false
-            }
-            Notifier.UNDO -> if (status?.allows(Action.UNDO, date) == true) {
-                ScheduleUpdater.commit(app, ScheduleEdits.unskip(all, schedule, now))
-                true
-            } else {
-                false
-            }
-            Notifier.TURN_ON -> if (status?.allows(Action.TURN_ON, date) == true) {
-                ScheduleUpdater.catchUp(app)
-                true
-            } else {
-                false
-            }
-            else -> false
+        val action = when (intent.action) {
+            Notifier.SKIP, Notifier.END -> Action.SKIP
+            Notifier.POSTPONE -> Action.POSTPONE
+            Notifier.UNDO -> Action.UNDO
+            Notifier.TURN_ON -> Action.TURN_ON
+            else -> return false
         }
+        val date = intent.getStringExtra(Notifier.DATE)?.let(LocalDate::parse) ?: return false
+        // Notifications from older versions only carry the date.
+        val phase = intent.getStringExtra(Notifier.PHASE)?.let { Notice.Phase.valueOf(it) }
+        val minutes = intent.getIntExtra(Notifier.MINUTES, 0)
+        val plan = ScheduleUpdater.actions(app, LocalDateTime.now()).notice(id, action, date, phase, minutes)
+            ?: return false
+        ScheduleUpdater.act(app, plan)?.join()
+        return true
     }
 }

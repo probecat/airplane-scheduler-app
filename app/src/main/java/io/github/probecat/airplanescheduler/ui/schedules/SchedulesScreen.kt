@@ -380,8 +380,7 @@ private class ScheduleActions(
         postponeMinutes: Int,
         onChoose: () -> Unit,
     ) {
-        val postponable = ScheduleStatus.Action.POSTPONE in status.actions &&
-            ScheduleResolver.postponedTo(schedule, now, postponeMinutes) != null
+        val postponable = status.postponedTo(schedule, now, postponeMinutes) != null
         when (action) {
             CardAction.SKIP, CardAction.END -> if (postponable) onChoose() else skip(schedule.id, status)
             CardAction.UNSKIP, CardAction.RESTORE, CardAction.RESUME, CardAction.START -> unskip(schedule.id, status)
@@ -612,7 +611,7 @@ private fun PostponeChoice(
 ) {
     val status = schedule?.let { ScheduleStatus.of(it, now, missed = it.id == missed) }
     val offered = remember(schedule?.id) { status }
-    val to = schedule?.takeIf { status == offered }?.let { ScheduleResolver.postponedTo(it, now, minutes) }
+    val to = schedule?.takeIf { status == offered }?.let { status?.postponedTo(it, now, minutes) }
     if (schedule == null || offered == null || to == null) {
         SideEffect { onClose() }
         return

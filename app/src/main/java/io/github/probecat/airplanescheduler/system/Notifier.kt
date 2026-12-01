@@ -20,6 +20,7 @@ import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Ending
 import io.github.probecat.airplanescheduler.core.Notice
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
+import io.github.probecat.airplanescheduler.core.ScheduleStatus
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.ui.Format
 import io.github.probecat.airplanescheduler.ui.MainActivity
@@ -44,6 +45,7 @@ object Notifier {
 
     const val ID = "id"
     const val DATE = "date"
+    const val PHASE = "phase"
     const val MINUTES = "minutes"
     const val CHANGES = "changes"
     const val TITLE = "title"
@@ -95,6 +97,7 @@ object Notifier {
         val changes: Changes = Changes.NONE,
         // The text without the catch-up promise, which the app drops once it owes nothing.
         val plain: String? = null,
+        val phase: Notice.Phase? = null,
     ) {
         fun title(context: Context): String =
             if (kind == Kind.NOTICE) subject else context.getString(R.string.notification_ended, subject)
@@ -196,12 +199,13 @@ object Notifier {
 
     private fun wanted(app: App, now: LocalDateTime): Map<Long, Content> {
         val schedules = app.schedules.all
-        val missed = AirplaneController.missedSchedule(app, now)?.id
+        val actions = ScheduleUpdater.actions(app, now)
         val notices = Notices(app, now)
         val shown = listOf(SCHEDULES, PROBLEMS).filter { shows(app, it) }
         return schedules.mapNotNull { schedule ->
-            Notice.of(schedule, now, schedule.id == missed, notices.lead)
-                ?.let { notices.content(schedule, it) }
+            val status = actions.status(schedule) ?: return@mapNotNull null
+            Notice.of(status, now, notices.lead)
+                ?.let { notices.content(schedule, it, status).copy(phase = Notice.Phase.of(status)) }
                 ?.takeIf { it.channel in shown }
                 ?.let { schedule.id to it }
         }.toMap()
@@ -308,9 +312,9 @@ object Notifier {
         // A warning comes early enough to fix the problem.
         val lead = if (problem != null) ScheduleResolver.AHEAD_MINUTES else app.settings.current.alertMinutes.toLong()
 
-        fun content(schedule: Schedule, notice: Notice): Content {
+        fun content(schedule: Schedule, notice: Notice, status: ScheduleStatus): Content {
             val title = format.title(schedule)
-            val postpone = ScheduleResolver.postponedTo(schedule, now, minutes) != null
+            val postpone = status.postponedTo(schedule, now, minutes) != null
             return when (notice) {
                 is Notice.Upcoming -> upcoming(title, notice, postpone)
                 is Notice.Paused -> Content(
@@ -465,21 +469,36 @@ object Notifier {
         (if (tag == TAG) latest else latestProblems)[id] = Latest(extras)
     }
 
-    private fun broadcast(app: App, action: String, id: Long, content: Content, extras: Intent.() -> Unit) =
-        PendingIntent.getBroadcast(
+    private fun broadcast(
+        app: App,
+        action: String,
+        id: Long,
+        content: Content,
+        extras: Intent.() -> Unit,
+    ): PendingIntent {
+        val tag = if (content.kind == Kind.PROBLEM) PROBLEM_TAG else TAG
+        // Updating a notice must not turn an old button into one for a different window or phase.
+        val offer = if (content.phase != null && action != DISMISSED) {
+            "/${content.date}/${content.phase}/${content.minutes}"
+        } else {
+            ""
+        }
+        return PendingIntent.getBroadcast(
             app,
             0,
             Intent(app, NotificationReceiver::class.java)
                 .setAction(action)
-                .setData("${if (content.kind == Kind.PROBLEM) PROBLEM_TAG else TAG}:$id".toUri())
+                .setData("$tag:$id$offer".toUri())
                 .putExtra(ID, id)
                 .putExtra(DATE, content.date?.toString())
+                .putExtra(PHASE, content.phase?.name)
                 .putExtra(MINUTES, content.minutes)
                 .putExtra(CHANGES, content.changes.bits)
                 .putExtra(TITLE, content.subject)
                 .apply(extras),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
 
     private fun millis(time: LocalDateTime): Long = time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 

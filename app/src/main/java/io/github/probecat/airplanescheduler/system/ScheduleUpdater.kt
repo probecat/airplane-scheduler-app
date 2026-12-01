@@ -1,9 +1,9 @@
 package io.github.probecat.airplanescheduler.system
 
 import io.github.probecat.airplanescheduler.core.Engine
+import io.github.probecat.airplanescheduler.core.ScheduleActions
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
-import io.github.probecat.airplanescheduler.core.ScheduleStatus
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
@@ -20,31 +20,25 @@ object ScheduleUpdater {
         }
     }
 
-    fun launch(app: App, result: ScheduleEdits.Result): Schedule? = when (result) {
-        is ScheduleEdits.Result.Overlaps -> result.schedule
-        is ScheduleEdits.Result.Saved -> {
-            update(app, result.schedules)
-            null
-        }
+    fun launch(app: App, result: ScheduleEdits.Result): Schedule? {
+        save(app, result)
+        return (result as? ScheduleEdits.Result.Overlaps)?.schedule
     }
 
-    // Waits for the switch, so a receiver stays alive until it ends.
-    suspend fun commit(app: App, result: ScheduleEdits.Result): Schedule? = when (result) {
-        is ScheduleEdits.Result.Overlaps -> result.schedule
-        is ScheduleEdits.Result.Saved -> {
-            update(app, result.schedules).join()
-            null
-        }
-    }
+    private fun save(app: App, result: ScheduleEdits.Result): Job? =
+        (result as? ScheduleEdits.Result.Saved)?.let { update(app, it.schedules) }
 
-    fun status(app: App, schedule: Schedule, now: LocalDateTime): ScheduleStatus? = ScheduleStatus.of(
-        schedule,
-        now,
-        schedule.id == AirplaneController.missedSchedule(app, now)?.id,
-    )
+    fun actions(app: App, now: LocalDateTime): ScheduleActions =
+        ScheduleActions(app.schedules.all, now, AirplaneController.missedSchedule(app, now)?.id)
+
+    // A receiver can wait for the same work that a screen starts without waiting.
+    fun act(app: App, plan: ScheduleActions.Plan, done: (Boolean) -> Unit = {}): Job? = when (plan) {
+        is ScheduleActions.Plan.Edit -> save(app, plan.result)
+        ScheduleActions.Plan.CatchUp -> app.launch { done(catchUp(app)) }
+    }
 
     // Starts the running window that the app missed and reports whether airplane mode came on.
-    suspend fun catchUp(app: App): Boolean {
+    private suspend fun catchUp(app: App): Boolean {
         AirplaneController.dispatch(app, Engine.Event.CatchUp(app.schedules.all, LocalDateTime.now()))
         Notifier.refresh(app)
         return AirplaneController.airplaneOn(app)

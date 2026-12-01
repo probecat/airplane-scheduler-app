@@ -45,6 +45,24 @@ class NotificationsTest {
     }
 
     @Test
+    fun `stale Skip from a missed start does not end a caught up window`() {
+        device.shizuku.works = false
+        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60)))
+        val missed = device.notice(1)
+        assertTrue(Notifier.SKIP in device.buttons(missed))
+
+        device.shizuku.works = true
+        Notifier.refresh(device.app)
+        device.tap(device.notice(1), Notifier.TURN_ON)
+        assertTrue(device.airplaneOn)
+        assertTrue(Notifier.END in device.buttons(device.notice(1)))
+
+        device.tap(missed, Notifier.SKIP)
+        assertTrue(device.airplaneOn)
+        assertTrue(device.schedules.single().skipped.isEmpty())
+    }
+
+    @Test
     fun `warning comes hour before with alerts off`() {
         device.app.settings.update { it.copy(alertMinutes = 0) }
         device.shizuku.works = false

@@ -8,8 +8,10 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.probecat.airplanescheduler.core.ScheduleActions.Plan
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleStatus
+import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
@@ -113,39 +115,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ScheduleUpdater.launch(app, ScheduleEdits.setEnabled(app.schedules.all, schedule, enabled, LocalDateTime.now()))
             .also { if (it == null) app.log.add("Schedule #${schedule.id} ${if (enabled) "enabled" else "disabled"}") }
 
-    // These taps act only while the schedule status is still the one they were [offered] for. If the user already did
-    // the same tap on the notification, an older card or dialog does nothing and returns null or false.
+    fun skip(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.SKIP, offered) != null
 
-    fun skip(id: Long, offered: ScheduleStatus): Boolean {
-        val schedule = offered(id, offered) ?: return false
-        val missed = (offered as? ScheduleStatus.Running)?.missed == true
-        app.log.add("App action SKIP for #$id")
-        commit(ScheduleEdits.skip(app.schedules.all, schedule, LocalDateTime.now(), missed))
-        return true
+    fun postpone(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.POSTPONE, offered) != null
+
+    fun unskip(id: Long, offered: ScheduleStatus): ScheduleEdits.Result? =
+        (act(id, Action.UNDO, offered) as? Plan.Edit)?.result
+
+    fun catchUp(id: Long, offered: ScheduleStatus, done: (Boolean) -> Unit): Boolean =
+        act(id, Action.TURN_ON, offered, done) != null
+
+    private fun act(id: Long, action: Action, offered: ScheduleStatus, done: (Boolean) -> Unit = {}): Plan? {
+        val actions = ScheduleUpdater.actions(app, LocalDateTime.now())
+        val plan = actions.card(id, action, offered, settings.value.postponeMinutes) ?: return null
+        app.log.add("App action $action for #$id")
+        ScheduleUpdater.act(app, plan, done)
+        return plan
     }
-
-    fun postpone(id: Long, offered: ScheduleStatus): Boolean {
-        val schedule = offered(id, offered) ?: return false
-        app.log.add("App action POSTPONE for #$id")
-        commit(ScheduleEdits.postpone(app.schedules.all, schedule, LocalDateTime.now(), settings.value.postponeMinutes))
-        return true
-    }
-
-    fun unskip(id: Long, offered: ScheduleStatus): ScheduleEdits.Result? {
-        val schedule = offered(id, offered) ?: return null
-        app.log.add("App action UNDO for #$id")
-        return ScheduleEdits.unskip(app.schedules.all, schedule, LocalDateTime.now()).also(::commit)
-    }
-
-    fun catchUp(id: Long, offered: ScheduleStatus, done: (Boolean) -> Unit): Boolean {
-        offered(id, offered) ?: return false
-        app.log.add("App action TURN_ON for #$id")
-        app.launch { done(ScheduleUpdater.catchUp(app)) }
-        return true
-    }
-
-    private fun offered(id: Long, offered: ScheduleStatus): Schedule? =
-        app.schedules.get(id)?.takeIf { ScheduleUpdater.status(app, it, LocalDateTime.now()) == offered }
 
     fun save(edited: Schedule): Schedule? {
         val verb = if (isNew(edited)) "added" else "edited"

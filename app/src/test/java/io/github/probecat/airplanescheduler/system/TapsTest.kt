@@ -29,9 +29,21 @@ class TapsTest {
     @Test
     fun `double Postpone tap postpones once`() {
         device.save(Schedule(id = 1, start = device.minute(30), end = device.minute(90)))
-        val offered = ScheduleUpdater.status(device.app, device.schedules.single(), LocalDateTime.now())!!
+        val offered = ScheduleUpdater.actions(device.app, LocalDateTime.now()).status(device.schedules.single())!!
         assertTrue(viewModel.postpone(1, offered))
         assertFalse(viewModel.postpone(1, offered))
+        assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
+    }
+
+    @Test
+    fun `a notification postpone makes the open card offer stale`() {
+        device.save(Schedule(id = 1, start = device.minute(30), end = device.minute(90)))
+        val offered = ScheduleUpdater.actions(device.app, LocalDateTime.now()).status(device.schedules.single())!!
+
+        device.tap(device.notice(1), Notifier.POSTPONE)
+
+        assertFalse(viewModel.skip(1, offered))
+        assertTrue(device.schedules.single().skipped.isEmpty())
         assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
     }
 }
