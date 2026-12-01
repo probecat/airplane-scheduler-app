@@ -49,7 +49,7 @@ class ScheduleTransitions(private val app: App) {
     }
 
     // Save before returning so the next tap sees the edit. Suppress missed-start notices until the switch finishes.
-    fun edit(schedules: List<Schedule>): Job {
+    private fun edit(schedules: List<Schedule>): Job {
         val event = Engine.Event.Edit(app.schedules.all, schedules, LocalDateTime.now())
         app.schedules.replaceAll(schedules)
         AlarmScheduler.scheduleAll(app)
@@ -64,19 +64,13 @@ class ScheduleTransitions(private val app: App) {
         }
     }
 
-    fun save(result: ScheduleEdits.Result): Schedule? = when (result) {
-        is ScheduleEdits.Result.Overlaps -> result.schedule
-        is ScheduleEdits.Result.Saved -> {
-            edit(result.schedules)
-            null
-        }
-    }
+    fun save(result: ScheduleEdits.Result): Job? = (result as? ScheduleEdits.Result.Saved)?.let { edit(it.schedules) }
 
     fun actions(now: LocalDateTime): ScheduleActions = ScheduleActions(app.schedules.all, now, missedSchedule(now)?.id)
 
     // A broadcast can wait for the same work that a screen starts without waiting.
     fun act(plan: ScheduleActions.Plan, done: (Boolean) -> Unit = {}): Job? = when (plan) {
-        is ScheduleActions.Plan.Edit -> (plan.result as? ScheduleEdits.Result.Saved)?.let { edit(it.schedules) }
+        is ScheduleActions.Plan.Edit -> save(plan.result)
         ScheduleActions.Plan.CatchUp -> app.launch {
             dispatch(Engine.Event.CatchUp(app.schedules.all, LocalDateTime.now()))
             Notifier.refresh(app)

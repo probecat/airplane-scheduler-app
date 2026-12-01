@@ -19,8 +19,6 @@ class ScheduleRepository(context: Context) {
 
     val all: List<Schedule> get() = state.value
 
-    fun get(id: Long): Schedule? = all.find { it.id == id }
-
     // A delete does not lower it, so the app does not reuse an id while it runs.
     private var highestId = all.maxOfOrNull { it.id } ?: 0
 

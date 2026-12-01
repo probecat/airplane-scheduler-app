@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
 
-    val schedules: StateFlow<List<Schedule>> = app.schedules.schedules
+    val savedSchedules: StateFlow<List<Schedule>> = app.schedules.schedules
+
+    val schedules: StateFlow<List<Schedule>> = savedSchedules
         .map(::sorted)
         .stateIn(viewModelScope, SharingStarted.Eagerly, sorted(app.schedules.all))
 
@@ -93,24 +95,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             disableWifi = false,
             enableWifi = false,
         )
-        val start = ScheduleTime.freeSlot(ScheduleTime.minuteOf(LocalDateTime.now()), ScheduleTime.HOUR, 30) {
-                start,
-                end,
-            ->
-            conflict(base.copy(start = start, end = end)) == null
+        val now = LocalDateTime.now()
+        val schedules = savedSchedules.value
+        val start = ScheduleTime.freeSlot(ScheduleTime.minuteOf(now), ScheduleTime.HOUR, 30) { start, end ->
+            ScheduleEdits.conflict(schedules, base.copy(start = start, end = end), now) == null
         }
         return base.copy(start = start, end = (start + ScheduleTime.HOUR) % ScheduleTime.DAY)
     }
 
-    fun isNew(schedule: Schedule): Boolean = app.schedules.get(schedule.id) == null
-
-    fun conflict(schedule: Schedule): Schedule? =
-        ScheduleEdits.conflict(app.schedules.all, schedule, LocalDateTime.now())
-
     // Returns the overlapping schedule instead of switching on.
-    fun setEnabled(schedule: Schedule, enabled: Boolean): Schedule? =
-        app.transitions.save(ScheduleEdits.setEnabled(app.schedules.all, schedule, enabled, LocalDateTime.now()))
-            .also { if (it == null) app.log.add("Schedule #${schedule.id} ${if (enabled) "enabled" else "disabled"}") }
+    fun setEnabled(schedule: Schedule, enabled: Boolean): Schedule? {
+        val result = ScheduleEdits.setEnabled(savedSchedules.value, schedule, enabled, LocalDateTime.now())
+        app.transitions.save(result)
+        if (result is ScheduleEdits.Result.Saved) {
+            app.log.add("Schedule #${schedule.id} ${if (enabled) "enabled" else "disabled"}")
+        }
+        return (result as? ScheduleEdits.Result.Overlaps)?.schedule
+    }
 
     fun skip(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.SKIP, offered) != null
 
@@ -130,10 +131,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return plan
     }
 
-    fun save(edited: Schedule): Schedule? {
-        val verb = if (isNew(edited)) "added" else "edited"
-        return app.transitions.save(ScheduleEdits.saveSheet(app.schedules.all, edited, LocalDateTime.now()))
-            .also { if (it == null) app.log.add("Schedule #${edited.id} $verb") }
+    fun save(draft: Schedule): ScheduleEdits.Result {
+        val schedules = savedSchedules.value
+        val result = ScheduleEdits.validateDraft(schedules, draft, LocalDateTime.now())
+        app.transitions.save(result)
+        if (result is ScheduleEdits.Result.Saved) {
+            val verb = if (schedules.any { it.id == draft.id }) "edited" else "added"
+            app.log.add("Schedule #${draft.id} $verb")
+        }
+        return result
     }
 
     // True once, when schedules exist and notifications were not asked for yet. A restore brings back schedules

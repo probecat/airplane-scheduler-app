@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
+import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Backend
 import io.github.probecat.airplanescheduler.data.Schedule
@@ -56,7 +57,7 @@ class Device {
     fun minute(offset: Long): Int = ScheduleTime.minuteOf(LocalDateTime.now().plusMinutes(offset))
 
     fun save(vararg schedules: Schedule) {
-        app.transitions.edit(schedules.toList())
+        app.transitions.save(ScheduleEdits.Result.Saved(schedules.toList()))
         idle()
     }
 

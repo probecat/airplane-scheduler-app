@@ -93,7 +93,10 @@ class Phone(
         act(actions().notice(id, action, date, Notice.Phase.UPCOMING, minutes))
 
     private fun act(plan: Plan?): Boolean = when (plan) {
-        is Plan.Edit -> commit(plan.result) == null
+        is Plan.Edit -> {
+            commit(plan.result)
+            plan.result is Result.Saved
+        }
         Plan.CatchUp -> {
             send(Event.CatchUp(schedules, now))
             true
@@ -101,8 +104,7 @@ class Phone(
         null -> false
     }
 
-    // Returns the schedule that it overlaps, and does not save.
-    fun save(edited: Schedule): Schedule? = commit(ScheduleEdits.saveSheet(schedules, edited, now))
+    fun save(edited: Schedule): Result = ScheduleEdits.validateDraft(schedules, edited, now).also(::commit)
 
     fun setEnabled(id: Long, enabled: Boolean): Schedule? =
         commit(ScheduleEdits.setEnabled(schedules, schedule(id), enabled, now))
@@ -134,14 +136,13 @@ class Phone(
         while (held.isNotEmpty()) finish(held.removeAt(0))
     }
 
-    private fun commit(result: Result): Schedule? = when (result) {
-        is Result.Overlaps -> result.schedule
-        is Result.Saved -> {
+    private fun commit(result: Result): Schedule? {
+        if (result is Result.Saved) {
             val old = schedules
             schedules = result.schedules
             send(Event.Edit(old, schedules, now))
-            null
         }
+        return (result as? Result.Overlaps)?.schedule
     }
 
     private fun send(event: Event) {

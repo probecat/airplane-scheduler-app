@@ -104,6 +104,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.probecat.airplanescheduler.R
+import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.ui.CompactHeight
@@ -138,9 +139,8 @@ private val HORIZONTAL_TEXT = 40.dp
 @Composable
 fun ScheduleSheet(
     initial: Schedule,
-    isNew: Boolean,
+    schedules: List<Schedule>,
     now: LocalDateTime,
-    conflictOf: (Schedule) -> Schedule?,
     onDismiss: () -> Unit,
     onSave: (Schedule) -> Boolean,
     onDelete: (Schedule) -> Unit,
@@ -152,16 +152,17 @@ fun ScheduleSheet(
     var deleting by rememberSaveable { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     val schedule = draft ?: initial
-    val dirty = schedule.copy(name = schedule.name.trim()) != initial
+    val isNew = schedules.none { it.id == initial.id }
+    val dirty = ScheduleEdits.draftChanged(initial, schedule)
     val currentDirty by rememberUpdatedState(dirty)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { value ->
         (value != SheetValue.Hidden || closing || !currentDirty).also { if (!it) discarding = true }
     }
 
-    val sameTimes = schedule.start == schedule.end
     val changed = isNew || dirty
-    // A name cannot overlap anything, so a change to the name does not run the overlap check again.
-    val conflict = remember(schedule.copy(name = ""), now) { conflictOf(schedule) }
+    // Name changes leave the preview alone. A change to any saved schedule can affect it.
+    val timing = schedule.copy(name = "")
+    val validation = remember(timing, schedules, now) { ScheduleEdits.validateDraft(schedules, timing, now) }
 
     fun close(then: () -> Unit = {}) {
         closing = true
@@ -183,7 +184,7 @@ fun ScheduleSheet(
                 TimesRow(schedule, format, onChange = { draft = it }, Modifier.padding(horizontal = 16.dp))
                 TimesNote(
                     schedule,
-                    conflict,
+                    validation,
                     format,
                     now.toLocalDate(),
                     Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -193,9 +194,9 @@ fun ScheduleSheet(
             buttons = {
                 SheetButtons(
                     canDelete = !isNew,
-                    canSave = !sameTimes && conflict == null && changed,
+                    canSave = validation is ScheduleEdits.Result.Saved && changed,
                     onDelete = { deleting = true },
-                    onSave = { if (onSave(schedule.copy(name = schedule.name.trim()))) close() },
+                    onSave = { if (onSave(schedule)) close() },
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                 )
             },
@@ -323,16 +324,17 @@ private fun OptionFields(schedule: Schedule, format: Format, onChange: (Schedule
 @Composable
 private fun TimesNote(
     schedule: Schedule,
-    conflict: Schedule?,
+    validation: ScheduleEdits.Result,
     format: Format,
     today: LocalDate,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
-        when {
-            schedule.start == schedule.end -> ErrorText(stringResource(R.string.sheet_same_times))
-            conflict != null -> ErrorText(stringResource(R.string.sheet_overlaps, format.label(conflict, today)))
-            else -> Text(
+        when (validation) {
+            ScheduleEdits.Result.SameTimes -> ErrorText(stringResource(R.string.sheet_same_times))
+            is ScheduleEdits.Result.Overlaps ->
+                ErrorText(stringResource(R.string.sheet_overlaps, format.label(validation.schedule, today)))
+            is ScheduleEdits.Result.Saved -> Text(
                 stringResource(
                     R.string.sheet_lasts,
                     format.duration(ScheduleTime.duration(schedule.start, schedule.end)),

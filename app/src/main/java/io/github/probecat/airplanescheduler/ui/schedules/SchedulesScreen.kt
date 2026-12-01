@@ -196,11 +196,11 @@ fun SchedulesScreen(
     }
 
     editing?.let { schedule ->
+        val savedSchedules by viewModel.savedSchedules.collectAsStateWithLifecycle()
         ScheduleSheet(
             initial = schedule,
-            isNew = viewModel.isNew(schedule),
+            schedules = savedSchedules,
             now = now,
-            conflictOf = viewModel::conflict,
             onDismiss = { editing = null },
             onSave = { edited -> actions.save(edited, onAsk = requestNotifications) },
             onDelete = actions::delete,
@@ -393,7 +393,7 @@ private class ScheduleActions(
         when (viewModel.unskip(id, offered)) {
             is ScheduleEdits.Result.Overlaps -> showConflict(R.string.schedules_overlaps_other)
             is ScheduleEdits.Result.Saved -> showStart(id)
-            null -> {}
+            ScheduleEdits.Result.SameTimes, null -> {}
         }
     }
 
@@ -421,7 +421,7 @@ private class ScheduleActions(
     }
 
     fun save(edited: Schedule, onAsk: () -> Unit): Boolean {
-        val saved = viewModel.save(edited) == null
+        val saved = viewModel.save(edited) is ScheduleEdits.Result.Saved
         if (saved) showStart(edited.id)
         if (saved && viewModel.asksNotifications()) onAsk()
         return saved
