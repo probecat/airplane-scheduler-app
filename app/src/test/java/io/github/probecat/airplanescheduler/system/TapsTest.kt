@@ -49,6 +49,22 @@ class TapsTest {
     }
 
     @Test
+    fun `queued Turn on ignores a window whose start moved`() {
+        val schedule = Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false)
+        device.shizuku.works = false
+        device.save(schedule)
+        val offered = device.app.transitions.actions(LocalDateTime.now()).status(schedule)!!
+        device.shizuku.works = true
+        assertTrue(viewModel.catchUp(1, offered) {})
+
+        device.app.schedules.replaceAll(listOf(schedule.copy(start = device.minute(-45))))
+        device.idle()
+
+        assertFalse(device.airplaneOn)
+        assertTrue(device.shizuku.switched.isEmpty())
+    }
+
+    @Test
     fun `draft preview and Save use the current enabled state`() {
         val now = LocalDateTime.now()
         val once = Schedule(

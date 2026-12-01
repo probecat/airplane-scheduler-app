@@ -7,6 +7,7 @@ import io.github.probecat.airplanescheduler.core.Engine
 import io.github.probecat.airplanescheduler.core.ScheduleActions
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
+import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import java.time.LocalDateTime
@@ -68,13 +69,18 @@ class ScheduleTransitions(private val app: App) {
 
     fun actions(now: LocalDateTime): ScheduleActions = ScheduleActions(app.schedules.all, now, missedSchedule(now)?.id)
 
-    // A broadcast can wait for the same work that a screen starts without waiting.
-    fun act(plan: ScheduleActions.Plan, done: (Boolean) -> Unit = {}): Job? = when (plan) {
+    // Catch-up reports the airplane mode state, or null if the offer expired before switching.
+    fun act(plan: ScheduleActions.Plan, afterCatchUp: (Boolean?) -> Unit = {}): Job? = when (plan) {
         is ScheduleActions.Plan.Edit -> save(plan.result)
-        ScheduleActions.Plan.CatchUp -> app.launch {
-            dispatch(Engine.Event.CatchUp(app.schedules.all, LocalDateTime.now()))
+        is ScheduleActions.Plan.CatchUp -> app.launch {
+            val now = LocalDateTime.now()
+            if (actions(now).card(plan.id, Action.TURN_ON, plan.offered) != plan) {
+                afterCatchUp(null)
+                return@launch
+            }
+            dispatch(Engine.Event.CatchUp(app.schedules.all, now))
             Notifier.refresh(app)
-            done(RadioState.airplaneOn(app))
+            afterCatchUp(RadioState.airplaneOn(app))
         }
     }
 

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.Looper
@@ -75,8 +76,11 @@ class Device {
     fun buttons(notification: Notification?): List<String?> =
         notification?.actions.orEmpty().map { shadowOf(it.actionIntent).savedIntent.action }
 
+    fun buttonIntent(notification: Notification?, button: String): PendingIntent =
+        checkNotNull(notification).actions.first { shadowOf(it.actionIntent).savedIntent.action == button }.actionIntent
+
     fun tap(notification: Notification?, button: String) {
-        notification!!.actions.first { shadowOf(it.actionIntent).savedIntent.action == button }.actionIntent.send()
+        buttonIntent(notification, button).send()
         idle()
     }
 

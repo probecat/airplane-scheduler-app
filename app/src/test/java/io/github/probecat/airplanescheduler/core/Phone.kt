@@ -97,7 +97,7 @@ class Phone(
             commit(plan.result)
             plan.result is Result.Saved
         }
-        Plan.CatchUp -> {
+        is Plan.CatchUp -> {
             send(Event.CatchUp(schedules, now))
             true
         }

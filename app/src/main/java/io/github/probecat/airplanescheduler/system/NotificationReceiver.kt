@@ -50,7 +50,8 @@ class NotificationReceiver : BroadcastReceiver() {
         val minutes = intent.getIntExtra(Notifier.MINUTES, 0)
         val plan = app.transitions.actions(LocalDateTime.now()).notice(id, action, date, phase, minutes)
             ?: return false
-        app.transitions.act(plan)?.join()
-        return true
+        var offered = true
+        app.transitions.act(plan) { offered = it != null }?.join()
+        return offered
     }
 }

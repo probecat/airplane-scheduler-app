@@ -127,7 +127,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val actions = app.transitions.actions(LocalDateTime.now())
         val plan = actions.card(id, action, offered, settings.value.postponeMinutes) ?: return null
         app.log.add("App action $action for #$id")
-        app.transitions.act(plan, done)
+        app.transitions.act(plan) { it?.let(done) }
         return plan
     }
 

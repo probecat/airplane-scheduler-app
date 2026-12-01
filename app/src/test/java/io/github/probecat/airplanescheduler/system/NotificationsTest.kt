@@ -10,6 +10,7 @@ import io.github.probecat.airplanescheduler.core.Engine
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,6 +75,27 @@ class NotificationsTest {
         device.tap(missed, Notifier.SKIP)
         assertTrue(device.airplaneOn)
         assertTrue(device.schedules.single().skipped.isEmpty())
+    }
+
+    @Test
+    fun `two queued Turn on taps start one switch`() {
+        device.shizuku.works = false
+        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false))
+        device.shizuku.works = true
+        Notifier.refresh(device.app)
+        val turnOn = device.buttonIntent(device.notice(1), Notifier.TURN_ON)
+
+        val switching = CompletableDeferred<Unit>()
+        device.shizuku.nextSwitch = switching
+        turnOn.send()
+        turnOn.send()
+        device.idle()
+
+        assertFalse(device.airplaneOn)
+        switching.complete(Unit)
+        device.idle()
+        assertTrue(device.airplaneOn)
+        assertEquals(listOf(true to Changes(airplane = true, wifi = false)), device.shizuku.switched)
     }
 
     @Test

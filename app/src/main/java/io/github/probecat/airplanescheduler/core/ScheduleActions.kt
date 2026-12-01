@@ -13,7 +13,7 @@ class ScheduleActions(
     sealed interface Plan {
         data class Edit(val result: ScheduleEdits.Result) : Plan
 
-        data object CatchUp : Plan
+        data class CatchUp(val id: Long, val offered: ScheduleStatus, val start: LocalDateTime) : Plan
     }
 
     fun status(schedule: Schedule): ScheduleStatus? = ScheduleStatus.of(schedule, now, schedule.id == missedId)
@@ -37,7 +37,7 @@ class ScheduleActions(
             }
             Action.POSTPONE -> Plan.Edit(ScheduleEdits.postpone(schedules, schedule, now, minutes))
             Action.UNDO -> Plan.Edit(ScheduleEdits.unskip(schedules, schedule, now))
-            Action.TURN_ON -> Plan.CatchUp
+            Action.TURN_ON -> Plan.CatchUp(id, status, ScheduleResolver.startOf(schedule, status.date))
         }
     }
 }
