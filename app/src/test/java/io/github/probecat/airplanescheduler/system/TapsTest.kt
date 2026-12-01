@@ -3,6 +3,7 @@ package io.github.probecat.airplanescheduler.system
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.ui.AppViewModel
 import java.time.LocalDateTime
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,7 +30,7 @@ class TapsTest {
     @Test
     fun `double Postpone tap postpones once`() {
         device.save(Schedule(id = 1, start = device.minute(30), end = device.minute(90)))
-        val offered = ScheduleUpdater.actions(device.app, LocalDateTime.now()).status(device.schedules.single())!!
+        val offered = device.app.transitions.actions(LocalDateTime.now()).status(device.schedules.single())!!
         assertTrue(viewModel.postpone(1, offered))
         assertFalse(viewModel.postpone(1, offered))
         assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
@@ -38,12 +39,29 @@ class TapsTest {
     @Test
     fun `a notification postpone makes the open card offer stale`() {
         device.save(Schedule(id = 1, start = device.minute(30), end = device.minute(90)))
-        val offered = ScheduleUpdater.actions(device.app, LocalDateTime.now()).status(device.schedules.single())!!
+        val offered = device.app.transitions.actions(LocalDateTime.now()).status(device.schedules.single())!!
 
         device.tap(device.notice(1), Notifier.POSTPONE)
 
         assertFalse(viewModel.skip(1, offered))
         assertTrue(device.schedules.single().skipped.isEmpty())
         assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
+    }
+
+    @Test
+    fun `deleting during a start switch undoes the late completion`() {
+        val start = CompletableDeferred<Unit>()
+        device.shizuku.nextSwitch = start
+        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60)))
+        assertFalse(device.airplaneOn)
+
+        viewModel.delete(device.schedules.single())
+        assertTrue(device.schedules.isEmpty())
+        device.idle()
+
+        start.complete(Unit)
+        device.idle()
+        assertFalse(device.airplaneOn)
+        assertEquals(listOf(true, false), device.shizuku.switched.filter { it.second.airplane }.map { it.first })
     }
 }

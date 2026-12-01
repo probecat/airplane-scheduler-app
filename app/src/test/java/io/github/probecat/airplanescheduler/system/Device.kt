@@ -14,6 +14,7 @@ import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Backend
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDateTime
+import kotlinx.coroutines.CompletableDeferred
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAlarmManager
 
@@ -38,7 +39,7 @@ class Device {
     }
 
     var airplaneOn: Boolean
-        get() = AirplaneController.airplaneOn(app)
+        get() = RadioState.airplaneOn(app)
         set(value) {
             Settings.Global.putInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, if (value) 1 else 0)
         }
@@ -55,7 +56,7 @@ class Device {
     fun minute(offset: Long): Int = ScheduleTime.minuteOf(LocalDateTime.now().plusMinutes(offset))
 
     fun save(vararg schedules: Schedule) {
-        ScheduleUpdater.update(app, schedules.toList())
+        app.transitions.edit(schedules.toList())
         idle()
     }
 
@@ -88,16 +89,24 @@ class Device {
 
     inner class FakeSwitcher(private val kind: Access.Kind) : Switcher {
         var works = true
+        var connectWait: CompletableDeferred<Unit>? = null
+        var nextSwitch: CompletableDeferred<Unit>? = null
         val switched = mutableListOf<Pair<Boolean, Changes>>()
 
         override fun access() = Access(kind, if (works) AccessState.READY else AccessState.PERMISSION_NEEDED)
 
         override suspend fun request() = works
 
-        override suspend fun connect(tap: Boolean) = works
+        override suspend fun connect(tap: Boolean): Boolean {
+            connectWait?.await()
+            return works
+        }
 
         override suspend fun set(enabled: Boolean, changes: Changes): Changes {
             if (!works) return Changes.NONE
+            val wait = nextSwitch
+            nextSwitch = null
+            wait?.await()
             switched += enabled to changes
             if (changes.airplane) airplaneOn = enabled
             if (changes.wifi) wifiOn = !enabled

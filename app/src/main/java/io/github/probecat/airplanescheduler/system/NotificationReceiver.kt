@@ -24,7 +24,7 @@ class NotificationReceiver : BroadcastReceiver() {
             if (intent.action == Notifier.RETRY) {
                 app.log.add("Notification action RETRY for #$id")
                 val report = Notifier.Report(id, intent.getStringExtra(Notifier.TITLE).orEmpty())
-                AirplaneController.undo(app, Changes.of(intent.getIntExtra(Notifier.CHANGES, 0)), report)
+                app.transitions.retryEnd(Changes.of(intent.getIntExtra(Notifier.CHANGES, 0)), report)
                 return@finishAfter
             }
             app.refreshAccess()
@@ -48,9 +48,9 @@ class NotificationReceiver : BroadcastReceiver() {
         // Notifications from older versions only carry the date.
         val phase = intent.getStringExtra(Notifier.PHASE)?.let { Notice.Phase.valueOf(it) }
         val minutes = intent.getIntExtra(Notifier.MINUTES, 0)
-        val plan = ScheduleUpdater.actions(app, LocalDateTime.now()).notice(id, action, date, phase, minutes)
+        val plan = app.transitions.actions(LocalDateTime.now()).notice(id, action, date, phase, minutes)
             ?: return false
-        ScheduleUpdater.act(app, plan)?.join()
+        app.transitions.act(plan)?.join()
         return true
     }
 }

@@ -16,11 +16,8 @@ import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.system.Access
-import io.github.probecat.airplanescheduler.system.AirplaneController
-import io.github.probecat.airplanescheduler.system.AlarmScheduler
 import io.github.probecat.airplanescheduler.system.App
 import io.github.probecat.airplanescheduler.system.Notifier
-import io.github.probecat.airplanescheduler.system.ScheduleUpdater
 import io.github.probecat.airplanescheduler.system.notificationsAllowed
 import java.time.LocalDateTime
 import kotlinx.coroutines.channels.awaitClose
@@ -67,8 +64,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         now,
         app.engine.states,
         app.airplane,
-        AirplaneController.inFlightCount,
-    ) { _, now, _, _, _ -> AirplaneController.missedSchedule(app, now)?.id }
+        app.transitions.inFlightCount,
+    ) { _, now, _, _, _ -> app.transitions.missedSchedule(now)?.id }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // Notices tell whether Shizuku is ready. A new process learns this only after a short time.
@@ -112,7 +109,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // Returns the overlapping schedule instead of switching on.
     fun setEnabled(schedule: Schedule, enabled: Boolean): Schedule? =
-        ScheduleUpdater.launch(app, ScheduleEdits.setEnabled(app.schedules.all, schedule, enabled, LocalDateTime.now()))
+        app.transitions.save(ScheduleEdits.setEnabled(app.schedules.all, schedule, enabled, LocalDateTime.now()))
             .also { if (it == null) app.log.add("Schedule #${schedule.id} ${if (enabled) "enabled" else "disabled"}") }
 
     fun skip(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.SKIP, offered) != null
@@ -126,16 +123,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         act(id, Action.TURN_ON, offered, done) != null
 
     private fun act(id: Long, action: Action, offered: ScheduleStatus, done: (Boolean) -> Unit = {}): Plan? {
-        val actions = ScheduleUpdater.actions(app, LocalDateTime.now())
+        val actions = app.transitions.actions(LocalDateTime.now())
         val plan = actions.card(id, action, offered, settings.value.postponeMinutes) ?: return null
         app.log.add("App action $action for #$id")
-        ScheduleUpdater.act(app, plan, done)
+        app.transitions.act(plan, done)
         return plan
     }
 
     fun save(edited: Schedule): Schedule? {
         val verb = if (isNew(edited)) "added" else "edited"
-        return ScheduleUpdater.launch(app, ScheduleEdits.saveSheet(app.schedules.all, edited, LocalDateTime.now()))
+        return app.transitions.save(ScheduleEdits.saveSheet(app.schedules.all, edited, LocalDateTime.now()))
             .also { if (it == null) app.log.add("Schedule #${edited.id} $verb") }
     }
 
@@ -149,28 +146,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(schedule: Schedule) {
         app.log.add("Schedule #${schedule.id} deleted")
-        commit(ScheduleEdits.delete(app.schedules.all, schedule.id))
+        app.transitions.save(ScheduleEdits.delete(app.schedules.all, schedule.id))
     }
 
     fun updateSettings(transform: (Settings) -> Settings) {
         val before = app.settings.current
         app.settings.update(transform)
-        if (before.backend != app.settings.current.backend) app.refreshAccess()
-        if (before.postponeMinutes != app.settings.current.postponeMinutes) Notifier.refresh(app)
-        if (before.alertMinutes != app.settings.current.alertMinutes) {
-            AlarmScheduler.scheduleAll(app)
-            Notifier.refresh(app)
-        }
-        if (before.safeMode != app.settings.current.safeMode) {
-            AirplaneController.safeModeChanged(app, app.settings.current.safeMode)
-        }
+        app.transitions.settingsChanged(before, app.settings.current)
     }
 
     fun resetSettings() = updateSettings { app.settings.defaults() }
-
-    private fun commit(result: ScheduleEdits.Result) {
-        ScheduleUpdater.launch(app, result)
-    }
 
     private fun sorted(schedules: List<Schedule>) = schedules.sortedWith(compareBy({ it.start }, { it.end }, { it.id }))
 }

@@ -1,9 +1,15 @@
 package io.github.probecat.airplanescheduler.system
 
+import io.github.probecat.airplanescheduler.core.Boundary.Started
+import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
+import io.github.probecat.airplanescheduler.core.Engine
+import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +44,42 @@ class AlarmsTest {
         device.alarm(AlarmScheduler.CHANGE)
         assertFalse(device.airplaneOn)
         assertEquals(listOf(Notifier.SKIP), device.buttons(device.notice(1)))
+    }
+
+    @Test
+    fun `a delayed connection uses the alarm receipt time to end a once schedule`() {
+        val received = LocalDateTime.now().minusMinutes(10).truncatedTo(ChronoUnit.MINUTES)
+        val start = received.minusMinutes(40)
+        val once = Schedule(
+            id = 1,
+            start = ScheduleTime.minuteOf(start),
+            end = ScheduleTime.minuteOf(received),
+            days = emptySet(),
+            date = start.toLocalDate(),
+        )
+        val laterStart = received.plusMinutes(2)
+        val later = once.copy(
+            id = 2,
+            start = ScheduleTime.minuteOf(laterStart),
+            end = ScheduleTime.minuteOf(received.plusMinutes(5)),
+            date = laterStart.toLocalDate(),
+        )
+        device.app.schedules.replaceAll(listOf(once, later))
+        device.airplaneOn = true
+        device.app.engine.state = Engine.State(Started(start, Changes(airplane = true, wifi = false)))
+
+        val connection = CompletableDeferred<Unit>()
+        device.shizuku.connectWait = connection
+        val alarm = device.app.transitions.alarm(ScheduleTransitions.Alarm.CHANGE, received)
+        device.idle()
+        assertFalse(alarm.isCompleted)
+        assertTrue(device.airplaneOn)
+
+        connection.complete(Unit)
+        device.idle()
+        assertTrue(alarm.isCompleted)
+        assertFalse(device.airplaneOn)
+        assertEquals(listOf(false, true), device.schedules.map { it.enabled })
     }
 
     @Test

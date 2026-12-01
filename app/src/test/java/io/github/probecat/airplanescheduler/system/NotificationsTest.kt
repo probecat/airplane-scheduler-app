@@ -133,8 +133,9 @@ class NotificationsTest {
         val catchesUp = device.app.getString(R.string.notification_catches_up)
         assertTrue(text(device.problem(1)).contains(catchesUp))
 
+        val before = device.app.settings.current
         device.app.settings.update { it.copy(safeMode = true) }
-        AirplaneController.safeModeChanged(device.app, true)
+        device.app.transitions.settingsChanged(before, device.app.settings.current)
         assertFalse(text(device.problem(1)).contains(catchesUp))
         assertEquals(listOf(Notifier.RETRY), device.buttons(device.problem(1)))
     }

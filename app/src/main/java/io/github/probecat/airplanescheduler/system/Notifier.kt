@@ -163,7 +163,7 @@ object Notifier {
     // A problem stops promising a catch-up once the app owes nothing, for example after switching to Conservative or a
     // new window replaced what the app owed.
     private fun dropCatchUp(app: App, active: List<StatusBarNotification>, now: LocalDateTime) {
-        if (owes(app)) return
+        if (app.transitions.owesSwitch) return
         for ((id, extras) in posted(active, PROBLEM_TAG, latestProblems)) {
             val plain = extras.getString(PLAIN) ?: continue
             val changes = Changes.of(extras.getInt(CHANGES))
@@ -184,8 +184,8 @@ object Notifier {
 
     // Takes down a report of what an end left switched once the user switched it back.
     private fun cancelSettled(app: App, manager: NotificationManagerCompat, active: List<StatusBarNotification>) {
-        val airplane = AirplaneController.airplaneOn(app)
-        val wifi = AirplaneController.wifiOn(app)
+        val airplane = RadioState.airplaneOn(app)
+        val wifi = RadioState.wifiOn(app)
         for (problem in active.filter { it.tag == PROBLEM_TAG }) {
             val left = Changes.of(problem.notification.extras.getInt(CHANGES))
             val airplaneSettled = !left.airplane || !airplane
@@ -199,7 +199,7 @@ object Notifier {
 
     private fun wanted(app: App, now: LocalDateTime): Map<Long, Content> {
         val schedules = app.schedules.all
-        val actions = ScheduleUpdater.actions(app, now)
+        val actions = app.transitions.actions(now)
         val notices = Notices(app, now)
         val shown = listOf(SCHEDULES, PROBLEMS).filter { shows(app, it) }
         return schedules.mapNotNull { schedule ->
@@ -380,9 +380,7 @@ object Notifier {
 
     // With Strict behavior, the app switches what it owes once it can.
     private fun catchesUp(app: App, text: String): String =
-        sentences(app, text, app.getString(R.string.notification_catches_up).takeIf { owes(app) })
-
-    private fun owes(app: App) = !app.settings.current.safeMode && app.engine.state.owed != null
+        sentences(app, text, app.getString(R.string.notification_catches_up).takeIf { app.transitions.owesSwitch })
 
     private fun sentences(context: Context, first: String, second: String?): String =
         second?.let { context.getString(R.string.sentences, first, it) } ?: first
