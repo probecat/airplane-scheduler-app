@@ -8,6 +8,8 @@ object ScheduleEdits {
         data class Saved(val schedules: List<Schedule>) : Result
 
         data class Overlaps(val schedule: Schedule) : Result
+
+        data object SameTimes : Result
     }
 
     // Only enabled schedules count. A disabled schedule can overlap any schedule, and so can a schedule that ran once
@@ -19,7 +21,7 @@ object ScheduleEdits {
     }
 
     // New times remove the delays, because the delays were for the old times.
-    fun save(all: List<Schedule>, edited: Schedule, now: LocalDateTime): Result {
+    private fun save(all: List<Schedule>, edited: Schedule, now: LocalDateTime): Result {
         val old = all.find { it.id == edited.id }
         val retimed = old != null && (old.start != edited.start || old.end != edited.end)
         val kept = if (retimed) edited.copy(delayed = emptyMap(), paused = emptySet()) else edited
@@ -28,22 +30,24 @@ object ScheduleEdits {
         return Result.Saved(if (old != null) all.map { if (it.id == schedule.id) schedule else it } else all + schedule)
     }
 
-    // The sheet does not edit whether a schedule is on, or its skips and delays. A notification can change those while
-    // the sheet is open.
-    fun saveSheet(all: List<Schedule>, edited: Schedule, now: LocalDateTime): Result {
-        val stored = all.find { it.id == edited.id }
-        val schedule = stored?.let {
-            edited.copy(
-                enabled = it.enabled,
-                skipped = it.skipped,
-                endedEarly = it.endedEarly,
-                endedAfter = it.endedAfter,
-                delayed = it.delayed,
-                paused = it.paused,
-            )
-        } ?: edited
+    fun draftChanged(initial: Schedule, draft: Schedule): Boolean = initial != normalized(draft)
+
+    // Merge only the editable fields, since a notification can change the saved schedule while the sheet is open.
+    fun validateDraft(all: List<Schedule>, draft: Schedule, now: LocalDateTime): Result {
+        if (draft.start == draft.end) return Result.SameTimes
+        val edited = normalized(draft)
+        val schedule = all.find { it.id == edited.id }?.copy(
+            name = edited.name,
+            start = edited.start,
+            end = edited.end,
+            days = edited.days,
+            disableWifi = edited.disableWifi,
+            enableWifi = edited.enableWifi,
+        ) ?: edited
         return save(all, schedule, now)
     }
+
+    private fun normalized(draft: Schedule): Schedule = draft.copy(name = draft.name.trim())
 
     fun setEnabled(all: List<Schedule>, schedule: Schedule, enabled: Boolean, now: LocalDateTime): Result {
         val base = if (enabled) ScheduleResolver.unskip(schedule, now) else schedule

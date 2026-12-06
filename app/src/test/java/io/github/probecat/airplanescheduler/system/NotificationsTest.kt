@@ -1,7 +1,9 @@
 package io.github.probecat.airplanescheduler.system
 
 import android.app.Notification
+import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.Boundary.Started
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
@@ -9,6 +11,7 @@ import io.github.probecat.airplanescheduler.core.Engine
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 // What the posted notifications offer, and what their buttons do when the app receives them.
 @RunWith(RobolectricTestRunner::class)
@@ -35,6 +39,36 @@ class NotificationsTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS")
+    fun `a dismissal saved by the previous release still holds`() {
+        val now = LocalDateTime.of(2026, 10, 9, 22, 30)
+        val schedule = Schedule(
+            id = 1,
+            name = "Evening",
+            start = 23 * 60,
+            end = 7 * 60,
+            days = emptySet(),
+            date = now.toLocalDate(),
+        )
+        Settings.System.putString(device.app.contentResolver, Settings.System.TIME_12_24, "24")
+        device.app.settings.update { it.copy(postponeMinutes = 30, alertMinutes = 60) }
+        device.app.schedules.replaceAll(listOf(schedule))
+        // Captured from the v4.1 Notifier at e471f8a with these inputs.
+        val v41Key = "Content(kind=NOTICE, channel=schedules_v2, subject=Evening, text=Starts at 23:00, " +
+            "date=2026-10-09, actions=[Action(action=io.github.probecat.airplanescheduler.POSTPONE, " +
+            "label=Postpone 30\u00A0min), Action(action=io.github.probecat.airplanescheduler.SKIP, label=Skip)], " +
+            "until=null, minutes=30, changes=Changes(airplane=false, wifi=false), plain=null)"
+        device.app.getSharedPreferences("notifications", Context.MODE_PRIVATE).edit().putString("1", v41Key).apply()
+
+        Notifier.refresh(device.app, now)
+        assertNull(device.notice(1))
+
+        device.app.schedules.replaceAll(listOf(schedule.copy(name = "Late evening")))
+        Notifier.refresh(device.app, now)
+        assertNotNull(device.notice(1))
+    }
+
+    @Test
     fun `stale Postpone does nothing`() {
         device.save(soon)
         val notice = device.notice(1)
@@ -42,6 +76,45 @@ class NotificationsTest {
         device.tap(notice, Notifier.POSTPONE)
         assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
         assertNull(device.notice(1))
+    }
+
+    @Test
+    fun `stale Skip from a missed start does not end a caught up window`() {
+        device.shizuku.works = false
+        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60)))
+        val missed = device.notice(1)
+        assertTrue(Notifier.SKIP in device.buttons(missed))
+
+        device.shizuku.works = true
+        Notifier.refresh(device.app)
+        device.tap(device.notice(1), Notifier.TURN_ON)
+        assertTrue(device.airplaneOn)
+        assertTrue(Notifier.END in device.buttons(device.notice(1)))
+
+        device.tap(missed, Notifier.SKIP)
+        assertTrue(device.airplaneOn)
+        assertTrue(device.schedules.single().skipped.isEmpty())
+    }
+
+    @Test
+    fun `two queued Turn on taps start one switch`() {
+        device.shizuku.works = false
+        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false))
+        device.shizuku.works = true
+        Notifier.refresh(device.app)
+        val turnOn = device.buttonIntent(device.notice(1), Notifier.TURN_ON)
+
+        val switching = CompletableDeferred<Unit>()
+        device.shizuku.nextSwitch = switching
+        turnOn.send()
+        turnOn.send()
+        device.idle()
+
+        assertFalse(device.airplaneOn)
+        switching.complete(Unit)
+        device.idle()
+        assertTrue(device.airplaneOn)
+        assertEquals(listOf(true to Changes(airplane = true, wifi = false)), device.shizuku.switched)
     }
 
     @Test
@@ -115,8 +188,9 @@ class NotificationsTest {
         val catchesUp = device.app.getString(R.string.notification_catches_up)
         assertTrue(text(device.problem(1)).contains(catchesUp))
 
+        val before = device.app.settings.current
         device.app.settings.update { it.copy(safeMode = true) }
-        AirplaneController.safeModeChanged(device.app, true)
+        device.app.transitions.settingsChanged(before, device.app.settings.current)
         assertFalse(text(device.problem(1)).contains(catchesUp))
         assertEquals(listOf(Notifier.RETRY), device.buttons(device.problem(1)))
     }

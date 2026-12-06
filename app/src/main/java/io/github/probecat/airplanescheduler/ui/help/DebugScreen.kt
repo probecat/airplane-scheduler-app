@@ -33,9 +33,9 @@ import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.system.Access
-import io.github.probecat.airplanescheduler.system.AirplaneController
 import io.github.probecat.airplanescheduler.system.App
 import io.github.probecat.airplanescheduler.system.Events
+import io.github.probecat.airplanescheduler.system.RadioState
 import io.github.probecat.airplanescheduler.system.ShizukuStatus
 import io.github.probecat.airplanescheduler.system.exactAlarmsAllowed
 import io.github.probecat.airplanescheduler.system.exactAlarmsDeniable
@@ -58,7 +58,7 @@ fun DebugScreen(viewModel: AppViewModel, onBack: () -> Unit, modifier: Modifier 
     val access by viewModel.access.collectAsStateWithLifecycle()
     val now by viewModel.now.collectAsStateWithLifecycle()
     val airplane by app.airplane.collectAsStateWithLifecycle()
-    val switching by AirplaneController.inFlightCount.collectAsStateWithLifecycle()
+    val switching by app.transitions.inFlightCount.collectAsStateWithLifecycle()
     val events by app.log.entries.collectAsStateWithLifecycle()
     val zoned = ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS)
     val sections = listOf(
@@ -164,7 +164,7 @@ private fun accessSection(context: Context, settings: Settings, access: Access, 
                 .takeIf { access.kind == Access.Kind.SHIZUKU },
             "Switching" to Events.yesNo(switching),
             "Airplane mode" to Events.onOff(airplane),
-            "Wi-Fi" to Events.onOff(AirplaneController.wifiOn(context)),
+            "Wi-Fi" to Events.onOff(RadioState.wifiOn(context)),
         ),
     )
 

@@ -3,7 +3,9 @@ package io.github.probecat.airplanescheduler.core
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Engine.Effect
 import io.github.probecat.airplanescheduler.core.Engine.Event
+import io.github.probecat.airplanescheduler.core.ScheduleActions.Plan
 import io.github.probecat.airplanescheduler.core.ScheduleEdits.Result
+import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -68,53 +70,41 @@ class Phone(
     fun missedStart(): Schedule? =
         Boundary.missed(schedules, now, state.started, airplaneOn, switching = held.isNotEmpty())
 
-    fun status(id: Long = schedules.first().id): ScheduleStatus? =
-        ScheduleStatus.of(schedule(id), now, missed = missedStart()?.id == id)
+    private fun actions() = ScheduleActions(schedules, now, missedStart()?.id)
 
-    // The card and the dialog offer taps only in some states. A tap acts only while the status is still the one it was
-    // offered for.
-    private fun offers(id: Long, offered: ScheduleStatus?, action: ScheduleStatus.Action) =
-        offered != null && action in offered.actions && status(id) == offered
+    fun status(id: Long = schedules.first().id): ScheduleStatus? = actions().status(schedule(id))
 
-    fun skip(id: Long = schedules.first().id, offered: ScheduleStatus? = status(id)): Boolean {
-        if (!offers(id, offered, ScheduleStatus.Action.SKIP)) return false
-        val missed = (offered as? ScheduleStatus.Running)?.missed == true
-        return commit(ScheduleEdits.skip(schedules, schedule(id), now, missed)) == null
-    }
+    fun skip(id: Long = schedules.first().id, offered: ScheduleStatus? = status(id)): Boolean =
+        card(id, Action.SKIP, offered)
 
-    fun postpone(id: Long = schedules.first().id, minutes: Int = 30, offered: ScheduleStatus? = status(id)): Boolean {
-        if (!offers(id, offered, ScheduleStatus.Action.POSTPONE)) return false
-        return commit(ScheduleEdits.postpone(schedules, schedule(id), now, minutes)) == null
-    }
+    fun postpone(id: Long = schedules.first().id, minutes: Int = 30, offered: ScheduleStatus? = status(id)): Boolean =
+        card(id, Action.POSTPONE, offered, minutes)
 
-    fun undo(id: Long = schedules.first().id, offered: ScheduleStatus? = status(id)): Boolean {
-        if (!offers(id, offered, ScheduleStatus.Action.UNDO)) return false
-        return commit(ScheduleEdits.unskip(schedules, schedule(id), now)) == null
-    }
+    fun undo(id: Long = schedules.first().id, offered: ScheduleStatus? = status(id)): Boolean =
+        card(id, Action.UNDO, offered)
 
-    fun turnOn(id: Long = schedules.first().id): Boolean {
-        val offered = status(id)
-        if (offered !is ScheduleStatus.Running || !offered.missed) return false
-        send(Event.CatchUp(schedules, now))
-        return true
-    }
+    fun turnOn(id: Long = schedules.first().id): Boolean = card(id, Action.TURN_ON, status(id))
+
+    private fun card(id: Long, action: Action, offered: ScheduleStatus?, minutes: Int = 0): Boolean =
+        offered != null && act(actions().card(id, action, offered, minutes))
 
     // A tap on a notification, for the window that started on [date].
-    fun notificationTap(action: ScheduleStatus.Action, id: Long, date: LocalDate, minutes: Int = 30): Boolean {
-        val status = status(id)
-        if (status?.allows(action, date) != true) return false
-        val missed = (status as? ScheduleStatus.Running)?.missed == true
-        when (action) {
-            ScheduleStatus.Action.SKIP -> commit(ScheduleEdits.skip(schedules, schedule(id), now, missed))
-            ScheduleStatus.Action.POSTPONE -> commit(ScheduleEdits.postpone(schedules, schedule(id), now, minutes))
-            ScheduleStatus.Action.UNDO -> commit(ScheduleEdits.unskip(schedules, schedule(id), now))
-            ScheduleStatus.Action.TURN_ON -> send(Event.CatchUp(schedules, now))
+    fun notificationTap(action: Action, id: Long, date: LocalDate, minutes: Int = 30): Boolean =
+        act(actions().notice(id, action, date, Notice.Phase.UPCOMING, minutes))
+
+    private fun act(plan: Plan?): Boolean = when (plan) {
+        is Plan.Edit -> {
+            commit(plan.result)
+            plan.result is Result.Saved
         }
-        return true
+        is Plan.CatchUp -> {
+            send(Event.CatchUp(schedules, now))
+            true
+        }
+        null -> false
     }
 
-    // Returns the schedule that it overlaps, and does not save.
-    fun save(edited: Schedule): Schedule? = commit(ScheduleEdits.saveSheet(schedules, edited, now))
+    fun save(edited: Schedule): Result = ScheduleEdits.validateDraft(schedules, edited, now).also(::commit)
 
     fun setEnabled(id: Long, enabled: Boolean): Schedule? =
         commit(ScheduleEdits.setEnabled(schedules, schedule(id), enabled, now))
@@ -146,14 +136,13 @@ class Phone(
         while (held.isNotEmpty()) finish(held.removeAt(0))
     }
 
-    private fun commit(result: Result): Schedule? = when (result) {
-        is Result.Overlaps -> result.schedule
-        is Result.Saved -> {
+    private fun commit(result: Result): Schedule? {
+        if (result is Result.Saved) {
             val old = schedules
             schedules = result.schedules
             send(Event.Edit(old, schedules, now))
-            null
         }
+        return (result as? Result.Overlaps)?.schedule
     }
 
     private fun send(event: Event) {

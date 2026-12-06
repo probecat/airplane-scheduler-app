@@ -20,6 +20,7 @@ import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Ending
 import io.github.probecat.airplanescheduler.core.Notice
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
+import io.github.probecat.airplanescheduler.core.ScheduleStatus
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.ui.Format
 import io.github.probecat.airplanescheduler.ui.MainActivity
@@ -44,6 +45,7 @@ object Notifier {
 
     const val ID = "id"
     const val DATE = "date"
+    const val PHASE = "phase"
     const val MINUTES = "minutes"
     const val CHANGES = "changes"
     const val TITLE = "title"
@@ -81,6 +83,9 @@ object Notifier {
     data class Report(val id: Long, val title: String)
 
     private data class Action(val action: String, val label: String)
+
+    // The phase belongs to the button offer. Existing dismissal keys describe only the displayed content.
+    private data class ScheduleNotice(val content: Content, val phase: Notice.Phase)
 
     // Everything a notification shows, so an unchanged one is not posted again.
     private data class Content(
@@ -127,21 +132,24 @@ object Notifier {
         )
     }
 
-    fun refresh(context: Context) {
+    fun refresh(context: Context, now: LocalDateTime = LocalDateTime.now()) {
         val app = App.from(context)
         if (!canPost(app)) return
         val manager = NotificationManagerCompat.from(app)
-        val now = LocalDateTime.now()
         val wanted = wanted(app, now)
         val active = manager.activeNotifications
         val posted = posted(active, TAG, latest)
         val dismissed = keepDismissed(app, wanted)
-        for ((id, content) in wanted) {
+        for ((id, notice) in wanted) {
+            val (content, phase) = notice
             val key = content.toString()
-            if (posted[id]?.getString(KEY) == key || dismissed.getString(id.toString(), null) == key) continue
+            val previous = posted[id]
+            val wasDismissed = dismissed.getString(id.toString(), null) == key
+            val alreadyPosted = previous?.getString(KEY) == key && previous.getString(PHASE) == phase.name
+            if (wasDismissed || alreadyPosted) continue
             // A notice that turns into a problem alerts the user. Other updates are silent.
-            val alert = content.channel == PROBLEMS && posted[id]?.getString(CHANNEL) != PROBLEMS
-            post(app, id, content, now, alert)
+            val alert = content.channel == PROBLEMS && previous?.getString(CHANNEL) != PROBLEMS
+            post(app, id, content, now, alert, phase)
         }
         for ((id, extras) in posted) {
             if (id !in wanted && extras.getString(KIND) == Kind.NOTICE.name) {
@@ -160,7 +168,7 @@ object Notifier {
     // A problem stops promising a catch-up once the app owes nothing, for example after switching to Conservative or a
     // new window replaced what the app owed.
     private fun dropCatchUp(app: App, active: List<StatusBarNotification>, now: LocalDateTime) {
-        if (owes(app)) return
+        if (app.transitions.owesSwitch) return
         for ((id, extras) in posted(active, PROBLEM_TAG, latestProblems)) {
             val plain = extras.getString(PLAIN) ?: continue
             val changes = Changes.of(extras.getInt(CHANGES))
@@ -169,11 +177,11 @@ object Notifier {
     }
 
     // A dismissal holds only while the notice it took down is still what the schedule would show.
-    private fun keepDismissed(app: App, wanted: Map<Long, Content>): SharedPreferences {
+    private fun keepDismissed(app: App, wanted: Map<Long, ScheduleNotice>): SharedPreferences {
         val dismissed = dismissed(app)
         dismissed.edit {
             for (id in dismissed.all.keys) {
-                if (dismissed.getString(id, null) != wanted[id.toLong()]?.toString()) remove(id)
+                if (dismissed.getString(id, null) != wanted[id.toLong()]?.content?.toString()) remove(id)
             }
         }
         return dismissed
@@ -181,8 +189,8 @@ object Notifier {
 
     // Takes down a report of what an end left switched once the user switched it back.
     private fun cancelSettled(app: App, manager: NotificationManagerCompat, active: List<StatusBarNotification>) {
-        val airplane = AirplaneController.airplaneOn(app)
-        val wifi = AirplaneController.wifiOn(app)
+        val airplane = RadioState.airplaneOn(app)
+        val wifi = RadioState.wifiOn(app)
         for (problem in active.filter { it.tag == PROBLEM_TAG }) {
             val left = Changes.of(problem.notification.extras.getInt(CHANGES))
             val airplaneSettled = !left.airplane || !airplane
@@ -194,16 +202,18 @@ object Notifier {
         }
     }
 
-    private fun wanted(app: App, now: LocalDateTime): Map<Long, Content> {
+    private fun wanted(app: App, now: LocalDateTime): Map<Long, ScheduleNotice> {
         val schedules = app.schedules.all
-        val missed = AirplaneController.missedSchedule(app, now)?.id
+        val actions = app.transitions.actions(now)
         val notices = Notices(app, now)
         val shown = listOf(SCHEDULES, PROBLEMS).filter { shows(app, it) }
         return schedules.mapNotNull { schedule ->
-            Notice.of(schedule, now, schedule.id == missed, notices.lead)
-                ?.let { notices.content(schedule, it) }
+            val status = actions.status(schedule) ?: return@mapNotNull null
+            val phase = Notice.Phase.of(status) ?: return@mapNotNull null
+            Notice.of(status, now, notices.lead)
+                ?.let { notices.content(schedule, it, status) }
                 ?.takeIf { it.channel in shown }
-                ?.let { schedule.id to it }
+                ?.let { schedule.id to ScheduleNotice(it, phase) }
         }.toMap()
     }
 
@@ -308,9 +318,9 @@ object Notifier {
         // A warning comes early enough to fix the problem.
         val lead = if (problem != null) ScheduleResolver.AHEAD_MINUTES else app.settings.current.alertMinutes.toLong()
 
-        fun content(schedule: Schedule, notice: Notice): Content {
+        fun content(schedule: Schedule, notice: Notice, status: ScheduleStatus): Content {
             val title = format.title(schedule)
-            val postpone = ScheduleResolver.postponedTo(schedule, now, minutes) != null
+            val postpone = status.postponedTo(schedule, now, minutes) != null
             return when (notice) {
                 is Notice.Upcoming -> upcoming(title, notice, postpone)
                 is Notice.Paused -> Content(
@@ -376,9 +386,7 @@ object Notifier {
 
     // With Strict behavior, the app switches what it owes once it can.
     private fun catchesUp(app: App, text: String): String =
-        sentences(app, text, app.getString(R.string.notification_catches_up).takeIf { owes(app) })
-
-    private fun owes(app: App) = !app.settings.current.safeMode && app.engine.state.owed != null
+        sentences(app, text, app.getString(R.string.notification_catches_up).takeIf { app.transitions.owesSwitch })
 
     private fun sentences(context: Context, first: String, second: String?): String =
         second?.let { context.getString(R.string.sentences, first, it) } ?: first
@@ -413,11 +421,19 @@ object Notifier {
         notificationsAllowed(context) && NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     @SuppressLint("MissingPermission") // Callers check canPost.
-    private fun post(app: App, id: Long, content: Content, now: LocalDateTime, alert: Boolean = false) {
+    private fun post(
+        app: App,
+        id: Long,
+        content: Content,
+        now: LocalDateTime,
+        alert: Boolean = false,
+        phase: Notice.Phase? = null,
+    ) {
         val tag = if (content.kind == Kind.PROBLEM) PROBLEM_TAG else TAG
         val key = content.toString()
         val extras = Bundle().apply {
             putString(KEY, key)
+            putString(PHASE, phase?.name)
             putString(KIND, content.kind.name)
             putString(CHANNEL, content.channel)
             putInt(CHANGES, content.changes.bits)
@@ -456,30 +472,41 @@ object Notifier {
             .addExtras(extras)
         content.until?.let { builder.setTimeoutAfter(maxOf(millis(it) - millis(now), 1)) }
         if (content.kind == Kind.NOTICE) {
-            builder.setDeleteIntent(broadcast(app, DISMISSED, id, content) { putExtra(KEY, key) })
+            builder.setDeleteIntent(broadcast(app, DISMISSED, id, content))
         }
         for (action in content.actions) {
-            builder.addAction(0, action.label, broadcast(app, action.action, id, content) {})
+            builder.addAction(0, action.label, broadcast(app, action.action, id, content, phase))
         }
         NotificationManagerCompat.from(app).notify(tag, id.toInt(), builder.build())
         (if (tag == TAG) latest else latestProblems)[id] = Latest(extras)
     }
 
-    private fun broadcast(app: App, action: String, id: Long, content: Content, extras: Intent.() -> Unit) =
-        PendingIntent.getBroadcast(
+    private fun broadcast(
+        app: App,
+        action: String,
+        id: Long,
+        content: Content,
+        phase: Notice.Phase? = null,
+    ): PendingIntent {
+        val tag = if (content.kind == Kind.PROBLEM) PROBLEM_TAG else TAG
+        // Updating a notice must not turn an old button into one for a different window or phase.
+        val offer = phase?.let { "/${content.date}/$it/${content.minutes}" }.orEmpty()
+        return PendingIntent.getBroadcast(
             app,
             0,
             Intent(app, NotificationReceiver::class.java)
                 .setAction(action)
-                .setData("${if (content.kind == Kind.PROBLEM) PROBLEM_TAG else TAG}:$id".toUri())
+                .setData("$tag:$id$offer".toUri())
                 .putExtra(ID, id)
                 .putExtra(DATE, content.date?.toString())
+                .putExtra(PHASE, phase?.name)
                 .putExtra(MINUTES, content.minutes)
                 .putExtra(CHANGES, content.changes.bits)
                 .putExtra(TITLE, content.subject)
-                .apply(extras),
+                .apply { if (action == DISMISSED) putExtra(KEY, content.toString()) },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
 
     private fun millis(time: LocalDateTime): Long = time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 

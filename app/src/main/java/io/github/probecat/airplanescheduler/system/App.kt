@@ -33,6 +33,7 @@ class App : Application() {
         private set
     lateinit var log: EventLog
         private set
+    val transitions = ScheduleTransitions(this)
     lateinit var shizukuSwitcher: Switcher
         @VisibleForTesting internal set
     lateinit var rootSwitcher: Switcher
@@ -67,15 +68,14 @@ class App : Application() {
         Shizuku.addBinderReceivedListenerSticky(::refreshAccess)
         Shizuku.addBinderDeadListener(::refreshAccess)
         Shizuku.addRequestPermissionResultListener { _, _ -> refreshAccess() }
-        airplaneState.value = AirplaneController.airplaneOn(this)
+        airplaneState.value = RadioState.airplaneOn(this)
         contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON),
             false,
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    airplaneState.value = AirplaneController.airplaneOn(this@App)
-                    AirplaneController.airplaneChanged(this@App)
-                    Notifier.refresh(this@App)
+                    airplaneState.value = RadioState.airplaneOn(this@App)
+                    transitions.airplaneChanged()
                 }
             },
         )
@@ -109,13 +109,12 @@ class App : Application() {
 
     fun refreshAccess() {
         val access = switcher.access()
-        if (access != accessState.value) {
+        val changed = access != accessState.value
+        if (changed) {
             accessState.value = access
             log.add("Access changed: ${Events.access(access)}")
-            Notifier.refresh(this)
         }
-        // A new process can find access ready from its start, so this does not wait for a change.
-        if (AirplaneController.owes(this)) launch { AirplaneController.settleOwed(this@App) }
+        transitions.accessRefreshed(changed)
     }
 
     companion object {
