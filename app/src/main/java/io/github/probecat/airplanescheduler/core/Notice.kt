@@ -1,6 +1,5 @@
 package io.github.probecat.airplanescheduler.core
 
-import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -14,11 +13,25 @@ sealed interface Notice {
 
     data class Active(override val date: LocalDate, val end: LocalDateTime, val missed: Boolean) : Notice
 
+    enum class Phase {
+        UPCOMING,
+        PAUSED,
+        ACTIVE,
+        MISSED,
+        ;
+
+        companion object {
+            fun of(status: ScheduleStatus): Phase? = when (status) {
+                is ScheduleStatus.Upcoming -> UPCOMING
+                is ScheduleStatus.Paused -> PAUSED
+                is ScheduleStatus.Running -> if (status.missed) MISSED else ACTIVE
+                is ScheduleStatus.Skipped -> null
+            }
+        }
+    }
+
     companion object {
         // [lead] is how many minutes before its start an upcoming window shows. 0 shows none.
-        fun of(schedule: Schedule, now: LocalDateTime, missed: Boolean, lead: Long): Notice? =
-            of(ScheduleStatus.of(schedule, now, missed), now, lead)
-
         fun of(status: ScheduleStatus?, now: LocalDateTime, lead: Long): Notice? = when (status) {
             is ScheduleStatus.Running -> Active(status.date, status.end, status.missed)
             is ScheduleStatus.Paused -> Paused(status.date, status.until).takeIf { !status.postponed }

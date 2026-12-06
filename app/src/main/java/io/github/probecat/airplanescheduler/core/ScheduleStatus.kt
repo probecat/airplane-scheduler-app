@@ -42,7 +42,8 @@ sealed interface ScheduleStatus {
             is Skipped -> setOf(Action.UNDO)
         }
 
-    fun allows(action: Action, date: LocalDate): Boolean = date == this.date && action in actions
+    fun postponedTo(schedule: Schedule, now: LocalDateTime, minutes: Int): LocalDateTime? =
+        if (Action.POSTPONE in actions) ScheduleResolver.postponedTo(schedule, now, minutes) else null
 
     companion object {
         fun of(schedule: Schedule, now: LocalDateTime, missed: Boolean): ScheduleStatus? {

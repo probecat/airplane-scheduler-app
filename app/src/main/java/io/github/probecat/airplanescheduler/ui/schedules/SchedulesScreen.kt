@@ -196,11 +196,11 @@ fun SchedulesScreen(
     }
 
     editing?.let { schedule ->
+        val savedSchedules by viewModel.savedSchedules.collectAsStateWithLifecycle()
         ScheduleSheet(
             initial = schedule,
-            isNew = viewModel.isNew(schedule),
+            schedules = savedSchedules,
             now = now,
-            conflictOf = viewModel::conflict,
             onDismiss = { editing = null },
             onSave = { edited -> actions.save(edited, onAsk = requestNotifications) },
             onDelete = actions::delete,
@@ -380,8 +380,7 @@ private class ScheduleActions(
         postponeMinutes: Int,
         onChoose: () -> Unit,
     ) {
-        val postponable = ScheduleStatus.Action.POSTPONE in status.actions &&
-            ScheduleResolver.postponedTo(schedule, now, postponeMinutes) != null
+        val postponable = status.postponedTo(schedule, now, postponeMinutes) != null
         when (action) {
             CardAction.SKIP, CardAction.END -> if (postponable) onChoose() else skip(schedule.id, status)
             CardAction.UNSKIP, CardAction.RESTORE, CardAction.RESUME, CardAction.START -> unskip(schedule.id, status)
@@ -394,7 +393,7 @@ private class ScheduleActions(
         when (viewModel.unskip(id, offered)) {
             is ScheduleEdits.Result.Overlaps -> showConflict(R.string.schedules_overlaps_other)
             is ScheduleEdits.Result.Saved -> showStart(id)
-            null -> {}
+            ScheduleEdits.Result.SameTimes, null -> {}
         }
     }
 
@@ -422,7 +421,7 @@ private class ScheduleActions(
     }
 
     fun save(edited: Schedule, onAsk: () -> Unit): Boolean {
-        val saved = viewModel.save(edited) == null
+        val saved = viewModel.save(edited) is ScheduleEdits.Result.Saved
         if (saved) showStart(edited.id)
         if (saved && viewModel.asksNotifications()) onAsk()
         return saved
@@ -612,7 +611,7 @@ private fun PostponeChoice(
 ) {
     val status = schedule?.let { ScheduleStatus.of(it, now, missed = it.id == missed) }
     val offered = remember(schedule?.id) { status }
-    val to = schedule?.takeIf { status == offered }?.let { ScheduleResolver.postponedTo(it, now, minutes) }
+    val to = schedule?.takeIf { status == offered }?.let { status?.postponedTo(it, now, minutes) }
     if (schedule == null || offered == null || to == null) {
         SideEffect { onClose() }
         return

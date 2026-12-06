@@ -8,17 +8,16 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.probecat.airplanescheduler.core.ScheduleActions.Plan
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleStatus
+import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.system.Access
-import io.github.probecat.airplanescheduler.system.AirplaneController
-import io.github.probecat.airplanescheduler.system.AlarmScheduler
 import io.github.probecat.airplanescheduler.system.App
 import io.github.probecat.airplanescheduler.system.Notifier
-import io.github.probecat.airplanescheduler.system.ScheduleUpdater
 import io.github.probecat.airplanescheduler.system.notificationsAllowed
 import java.time.LocalDateTime
 import kotlinx.coroutines.channels.awaitClose
@@ -34,7 +33,9 @@ import kotlinx.coroutines.launch
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as App
 
-    val schedules: StateFlow<List<Schedule>> = app.schedules.schedules
+    val savedSchedules: StateFlow<List<Schedule>> = app.schedules.schedules
+
+    val schedules: StateFlow<List<Schedule>> = savedSchedules
         .map(::sorted)
         .stateIn(viewModelScope, SharingStarted.Eagerly, sorted(app.schedules.all))
 
@@ -65,8 +66,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         now,
         app.engine.states,
         app.airplane,
-        AirplaneController.inFlightCount,
-    ) { _, now, _, _, _ -> AirplaneController.missedSchedule(app, now)?.id }
+        app.transitions.inFlightCount,
+    ) { _, now, _, _, _ -> app.transitions.missedSchedule(now)?.id }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // Notices tell whether Shizuku is ready. A new process learns this only after a short time.
@@ -94,63 +95,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             disableWifi = false,
             enableWifi = false,
         )
-        val start = ScheduleTime.freeSlot(ScheduleTime.minuteOf(LocalDateTime.now()), ScheduleTime.HOUR, 30) {
-                start,
-                end,
-            ->
-            conflict(base.copy(start = start, end = end)) == null
+        val now = LocalDateTime.now()
+        val schedules = savedSchedules.value
+        val start = ScheduleTime.freeSlot(ScheduleTime.minuteOf(now), ScheduleTime.HOUR, 30) { start, end ->
+            ScheduleEdits.conflict(schedules, base.copy(start = start, end = end), now) == null
         }
         return base.copy(start = start, end = (start + ScheduleTime.HOUR) % ScheduleTime.DAY)
     }
 
-    fun isNew(schedule: Schedule): Boolean = app.schedules.get(schedule.id) == null
-
-    fun conflict(schedule: Schedule): Schedule? =
-        ScheduleEdits.conflict(app.schedules.all, schedule, LocalDateTime.now())
-
     // Returns the overlapping schedule instead of switching on.
-    fun setEnabled(schedule: Schedule, enabled: Boolean): Schedule? =
-        ScheduleUpdater.launch(app, ScheduleEdits.setEnabled(app.schedules.all, schedule, enabled, LocalDateTime.now()))
-            .also { if (it == null) app.log.add("Schedule #${schedule.id} ${if (enabled) "enabled" else "disabled"}") }
-
-    // These taps act only while the schedule status is still the one they were [offered] for. If the user already did
-    // the same tap on the notification, an older card or dialog does nothing and returns null or false.
-
-    fun skip(id: Long, offered: ScheduleStatus): Boolean {
-        val schedule = offered(id, offered) ?: return false
-        val missed = (offered as? ScheduleStatus.Running)?.missed == true
-        app.log.add("App action SKIP for #$id")
-        commit(ScheduleEdits.skip(app.schedules.all, schedule, LocalDateTime.now(), missed))
-        return true
+    fun setEnabled(schedule: Schedule, enabled: Boolean): Schedule? {
+        val result = ScheduleEdits.setEnabled(savedSchedules.value, schedule, enabled, LocalDateTime.now())
+        app.transitions.save(result)
+        if (result is ScheduleEdits.Result.Saved) {
+            app.log.add("Schedule #${schedule.id} ${if (enabled) "enabled" else "disabled"}")
+        }
+        return (result as? ScheduleEdits.Result.Overlaps)?.schedule
     }
 
-    fun postpone(id: Long, offered: ScheduleStatus): Boolean {
-        val schedule = offered(id, offered) ?: return false
-        app.log.add("App action POSTPONE for #$id")
-        commit(ScheduleEdits.postpone(app.schedules.all, schedule, LocalDateTime.now(), settings.value.postponeMinutes))
-        return true
+    fun skip(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.SKIP, offered) != null
+
+    fun postpone(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.POSTPONE, offered) != null
+
+    fun unskip(id: Long, offered: ScheduleStatus): ScheduleEdits.Result? =
+        (act(id, Action.UNDO, offered) as? Plan.Edit)?.result
+
+    fun catchUp(id: Long, offered: ScheduleStatus, done: (Boolean) -> Unit): Boolean =
+        act(id, Action.TURN_ON, offered, done) != null
+
+    private fun act(id: Long, action: Action, offered: ScheduleStatus, done: (Boolean) -> Unit = {}): Plan? {
+        val actions = app.transitions.actions(LocalDateTime.now())
+        val plan = actions.card(id, action, offered, settings.value.postponeMinutes) ?: return null
+        app.log.add("App action $action for #$id")
+        app.transitions.act(plan) { it?.let(done) }
+        return plan
     }
 
-    fun unskip(id: Long, offered: ScheduleStatus): ScheduleEdits.Result? {
-        val schedule = offered(id, offered) ?: return null
-        app.log.add("App action UNDO for #$id")
-        return ScheduleEdits.unskip(app.schedules.all, schedule, LocalDateTime.now()).also(::commit)
-    }
-
-    fun catchUp(id: Long, offered: ScheduleStatus, done: (Boolean) -> Unit): Boolean {
-        offered(id, offered) ?: return false
-        app.log.add("App action TURN_ON for #$id")
-        app.launch { done(ScheduleUpdater.catchUp(app)) }
-        return true
-    }
-
-    private fun offered(id: Long, offered: ScheduleStatus): Schedule? =
-        app.schedules.get(id)?.takeIf { ScheduleUpdater.status(app, it, LocalDateTime.now()) == offered }
-
-    fun save(edited: Schedule): Schedule? {
-        val verb = if (isNew(edited)) "added" else "edited"
-        return ScheduleUpdater.launch(app, ScheduleEdits.saveSheet(app.schedules.all, edited, LocalDateTime.now()))
-            .also { if (it == null) app.log.add("Schedule #${edited.id} $verb") }
+    fun save(draft: Schedule): ScheduleEdits.Result {
+        val schedules = savedSchedules.value
+        val result = ScheduleEdits.validateDraft(schedules, draft, LocalDateTime.now())
+        app.transitions.save(result)
+        if (result is ScheduleEdits.Result.Saved) {
+            val verb = if (schedules.any { it.id == draft.id }) "edited" else "added"
+            app.log.add("Schedule #${draft.id} $verb")
+        }
+        return result
     }
 
     // True once, when schedules exist and notifications were not asked for yet. A restore brings back schedules
@@ -163,28 +152,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(schedule: Schedule) {
         app.log.add("Schedule #${schedule.id} deleted")
-        commit(ScheduleEdits.delete(app.schedules.all, schedule.id))
+        app.transitions.save(ScheduleEdits.delete(app.schedules.all, schedule.id))
     }
 
     fun updateSettings(transform: (Settings) -> Settings) {
         val before = app.settings.current
         app.settings.update(transform)
-        if (before.backend != app.settings.current.backend) app.refreshAccess()
-        if (before.postponeMinutes != app.settings.current.postponeMinutes) Notifier.refresh(app)
-        if (before.alertMinutes != app.settings.current.alertMinutes) {
-            AlarmScheduler.scheduleAll(app)
-            Notifier.refresh(app)
-        }
-        if (before.safeMode != app.settings.current.safeMode) {
-            AirplaneController.safeModeChanged(app, app.settings.current.safeMode)
-        }
+        app.transitions.settingsChanged(before, app.settings.current)
     }
 
     fun resetSettings() = updateSettings { app.settings.defaults() }
-
-    private fun commit(result: ScheduleEdits.Result) {
-        ScheduleUpdater.launch(app, result)
-    }
 
     private fun sorted(schedules: List<Schedule>) = schedules.sortedWith(compareBy({ it.start }, { it.end }, { it.id }))
 }
