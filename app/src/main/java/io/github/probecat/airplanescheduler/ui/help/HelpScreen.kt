@@ -203,7 +203,6 @@ private fun Topic(question: String, answer: String) = Column {
     val clickLabel = stringResource(if (open) R.string.help_collapse else R.string.help_expand)
     val state = stringResource(if (open) R.string.help_expanded else R.string.help_collapsed)
     ListItem(
-        headlineContent = { Text(question) },
         trailingContent = {
             Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, Modifier.rotate(turn))
         },
@@ -212,7 +211,9 @@ private fun Topic(question: String, answer: String) = Column {
             .clickable(onClickLabel = clickLabel) { open = !open }
             .semantics { stateDescription = state }
             .padding(horizontal = 8.dp),
-    )
+    ) {
+        Text(question)
+    }
     if (open) {
         Text(
             answer,

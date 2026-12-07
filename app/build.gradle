@@ -9,7 +9,7 @@ android {
     namespace 'io.github.probecat.airplanescheduler'
     compileSdk {
         version = release(37) {
-            minorApiLevel = 0
+            minorApiLevel = 2
         }
     }
 

@@ -1092,12 +1092,13 @@ private fun PostponeDialog(
 @Composable
 private fun DialogChoice(icon: Int, title: String, text: String?, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = text?.let { { Text(it) } },
         leadingContent = { Icon(painterResource(icon), contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick),
-    )
+    ) {
+        Text(title)
+    }
 }
 
 private fun minutesLeft(schedule: Schedule, now: LocalDateTime): Int? =
