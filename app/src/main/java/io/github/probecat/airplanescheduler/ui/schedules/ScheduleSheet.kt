@@ -35,9 +35,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -59,9 +63,10 @@ import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TimePickerDisplayMode
 import androidx.compose.material3.TimePickerLayoutType
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,6 +77,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -98,7 +104,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -115,6 +120,7 @@ import io.github.probecat.airplanescheduler.ui.rememberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -124,6 +130,14 @@ val ScheduleSaver: Saver<Schedule?, String> = Saver(
 )
 
 private const val NAME_LENGTH = 40
+
+// Opens fully without the half-height stop.
+@OptIn(ExperimentalMaterial3Api::class)
+private val SHEET_VALUES = setOf(SheetValue.Hidden, SheetValue.Expanded)
+
+// Cuts typed or pasted text to the limit instead of rejecting the whole edit.
+private val NameLength = InputTransformation { if (length > NAME_LENGTH) delete(NAME_LENGTH, length) }
+
 private val NAME_MIN_WIDTH = 72.dp
 
 // The smallest windows that fit each clock layout at font scale 1, plus the extra height per 1.0 of font scale.
@@ -155,7 +169,7 @@ fun ScheduleSheet(
     val isNew = schedules.none { it.id == initial.id }
     val dirty = ScheduleEdits.draftChanged(initial, schedule)
     val currentDirty by rememberUpdatedState(dirty)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) { value ->
+    val sheetState = rememberBottomSheetState(SheetValue.Hidden, SHEET_VALUES) { value ->
         (value != SheetValue.Hidden || closing || !currentDirty).also { if (!it) discarding = true }
     }
 
@@ -590,7 +604,11 @@ private fun timeLayout(): TimePickerLayoutType? {
 // placeholder, even while typing.
 @Composable
 private fun NameRow(name: String, onChange: (String) -> Unit) {
-    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(name)) }
+    val field = rememberTextFieldState(name)
+    val currentOnChange by rememberUpdatedState(onChange)
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.drop(1).collect { currentOnChange(it) }
+    }
     val focus = remember { FocusRequester() }
     Row(
         modifier = Modifier
@@ -623,11 +641,7 @@ private fun NameRow(name: String, onChange: (String) -> Unit) {
                     field,
                     label,
                     focus,
-                    onChange = {
-                        field = it.copy(text = it.text.take(NAME_LENGTH))
-                        onChange(field.text)
-                    },
-                    onFocus = { field = field.copy(selection = TextRange(0, field.text.length)) },
+                    onFocus = { field.edit { selection = TextRange(0, length) } },
                     Modifier.weight(1f),
                 )
             }
@@ -637,10 +651,9 @@ private fun NameRow(name: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun NameField(
-    field: TextFieldValue,
+    field: TextFieldState,
     label: String,
     focus: FocusRequester,
-    onChange: (TextFieldValue) -> Unit,
     onFocus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -650,20 +663,20 @@ private fun NameField(
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     BasicTextField(
-        value = field,
-        onValueChange = onChange,
-        singleLine = true,
+        state = field,
+        inputTransformation = NameLength,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = MaterialTheme.typography.bodyLarge.copy(
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.End,
         ),
         cursorBrush = SolidColor(colors.primary),
-        onTextLayout = { textWidth = it.getLineRight(0) - it.getLineLeft(0) },
+        onTextLayout = { result -> result()?.let { textWidth = it.getLineRight(0) - it.getLineLeft(0) } },
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+        onKeyboardAction = { focusManager.clearFocus() },
         modifier = modifier
             .focusRequester(focus)
             .onFocusChanged {
@@ -671,7 +684,7 @@ private fun NameField(
                 if (it.isFocused) onFocus()
             }
             .semantics { contentDescription = label },
-        decorationBox = { inner ->
+        decorator = { inner ->
             Box(
                 contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier.drawBehind {

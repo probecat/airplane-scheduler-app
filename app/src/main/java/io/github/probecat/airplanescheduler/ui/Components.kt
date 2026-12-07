@@ -177,7 +177,6 @@ private fun SettingItem(
 ) {
     val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     ListItem(
-        headlineContent = { Text(title) },
         supportingContent = when {
             below != null -> {
                 {
@@ -211,7 +210,9 @@ private fun SettingItem(
         modifier = Modifier
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = ROW_PADDING),
-    )
+    ) {
+        Text(title)
+    }
 }
 
 private val ROW_PADDING = 8.dp
