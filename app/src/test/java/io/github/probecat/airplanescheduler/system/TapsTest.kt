@@ -1,12 +1,15 @@
 package io.github.probecat.airplanescheduler.system
 
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
+import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.ui.AppViewModel
 import java.time.LocalDateTime
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,8 +34,8 @@ class TapsTest {
     fun `double Postpone tap postpones once`() {
         device.save(Schedule(id = 1, start = device.minute(30), end = device.minute(90)))
         val offered = device.app.transitions.actions(LocalDateTime.now()).status(device.schedules.single())!!
-        assertTrue(viewModel.postpone(1, offered))
-        assertFalse(viewModel.postpone(1, offered))
+        assertNotNull(viewModel.act(1, Action.POSTPONE, offered))
+        assertNull(viewModel.act(1, Action.POSTPONE, offered))
         assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
     }
 
@@ -43,7 +46,7 @@ class TapsTest {
 
         device.tap(device.notice(1), Notifier.POSTPONE)
 
-        assertFalse(viewModel.skip(1, offered))
+        assertNull(viewModel.act(1, Action.SKIP, offered))
         assertTrue(device.schedules.single().skipped.isEmpty())
         assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
     }
@@ -55,7 +58,7 @@ class TapsTest {
         device.save(schedule)
         val offered = device.app.transitions.actions(LocalDateTime.now()).status(schedule)!!
         device.shizuku.works = true
-        assertTrue(viewModel.catchUp(1, offered) {})
+        assertNotNull(viewModel.act(1, Action.TURN_ON, offered) {})
 
         device.app.schedules.replaceAll(listOf(schedule.copy(start = device.minute(-45))))
         device.idle()
@@ -110,5 +113,21 @@ class TapsTest {
         device.idle()
         assertFalse(device.airplaneOn)
         assertEquals(listOf(true, false), device.shizuku.switched.filter { it.second.airplane }.map { it.first })
+    }
+
+    @Test
+    fun `missed reports running missed schedule and clears when airplane turns on`() {
+        val schedule = Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false)
+        device.shizuku.works = false
+        device.save(schedule)
+        val seen = mutableListOf<Long?>()
+        val job = device.app.launch { viewModel.missed.collect { seen += it } }
+        device.idle()
+        assertEquals(1L, seen.last())
+
+        device.airplaneOn = true
+        device.idle()
+        assertNull(seen.last())
+        job.cancel()
     }
 }

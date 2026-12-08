@@ -69,12 +69,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -122,12 +122,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-
-val ScheduleSaver: Saver<Schedule?, String> = Saver(
-    save = { schedule -> schedule?.let { Json.encodeToString(it) } },
-    restore = { Json.decodeFromString<Schedule>(it) },
-)
 
 private const val NAME_LENGTH = 40
 
@@ -149,9 +143,21 @@ private val HORIZONTAL_TEXT = 40.dp
 
 // Edits apply only on Save. Closing the sheet with unsaved edits asks to discard them first, and Delete asks to
 // confirm.
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleSheet(
+    initial: Schedule,
+    schedules: List<Schedule>,
+    now: LocalDateTime,
+    onDismiss: () -> Unit,
+    onSave: (Schedule) -> Boolean,
+    onDelete: (Schedule) -> Unit,
+) = key(initial.id) {
+    ScheduleSheetContent(initial, schedules, now, onDismiss, onSave, onDelete)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScheduleSheetContent(
     initial: Schedule,
     schedules: List<Schedule>,
     now: LocalDateTime,
@@ -161,13 +167,12 @@ fun ScheduleSheet(
 ) {
     val format = rememberFormat()
     val scope = rememberCoroutineScope()
-    var draft by rememberSaveable(initial.id, stateSaver = ScheduleSaver) { mutableStateOf(initial) }
+    var draft by rememberSaveable(stateSaver = ScheduleSaver) { mutableStateOf(initial) }
     var discarding by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
-    val schedule = draft ?: initial
     val isNew = schedules.none { it.id == initial.id }
-    val dirty = ScheduleEdits.draftChanged(initial, schedule)
+    val dirty = ScheduleEdits.draftChanged(initial, draft)
     val currentDirty by rememberUpdatedState(dirty)
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, SHEET_VALUES) { value ->
         (value != SheetValue.Hidden || closing || !currentDirty).also { if (!it) discarding = true }
@@ -175,7 +180,7 @@ fun ScheduleSheet(
 
     val changed = isNew || dirty
     // Name changes leave the preview alone. A change to any saved schedule can affect it.
-    val timing = schedule.copy(name = "")
+    val timing = draft.copy(name = "")
     val validation = remember(timing, schedules, now) { ScheduleEdits.validateDraft(schedules, timing, now) }
 
     fun close(then: () -> Unit = {}) {
@@ -195,22 +200,22 @@ fun ScheduleSheet(
         BackHandler(enabled = dirty && !closing) { discarding = true }
         SheetLayout(
             fields = {
-                TimesRow(schedule, format, onChange = { draft = it }, Modifier.padding(horizontal = 16.dp))
+                TimesRow(draft, format, onChange = { draft = it }, Modifier.padding(horizontal = 16.dp))
                 TimesNote(
-                    schedule,
+                    draft,
                     validation,
                     format,
                     now.toLocalDate(),
                     Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 )
-                OptionFields(schedule, format, onChange = { draft = it })
+                OptionFields(draft, format, onChange = { draft = it })
             },
             buttons = {
                 SheetButtons(
                     canDelete = !isNew,
                     canSave = validation is ScheduleEdits.Result.Saved && changed,
                     onDelete = { deleting = true },
-                    onSave = { if (onSave(schedule)) close() },
+                    onSave = { if (onSave(draft)) close() },
                     Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                 )
             },
@@ -402,27 +407,6 @@ private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = onKeep) { Text(stringResource(R.string.action_keep_editing)) }
-        },
-    )
-}
-
-@Composable
-fun DeleteDialog(onClose: () -> Unit, onDelete: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.delete_title)) },
-        text = { Text(stringResource(R.string.delete_text)) },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onClose()
-                    onDelete()
-                },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(stringResource(R.string.action_delete)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }

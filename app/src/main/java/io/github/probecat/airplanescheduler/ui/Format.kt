@@ -2,6 +2,7 @@ package io.github.probecat.airplanescheduler.ui
 
 import android.content.Context
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -38,6 +39,8 @@ class Format(val is24Hour: Boolean, val locale: Locale, private val strings: Str
     val week: List<DayOfWeek> = WeekFields.of(locale).firstDayOfWeek.let { first ->
         List(7) { first.plus(it.toLong()) }
     }
+
+    fun string(@StringRes id: Int, vararg args: Any): String = strings.get(id, *args)
 
     fun time(minute: Int): String = plain.time(minute)
 
