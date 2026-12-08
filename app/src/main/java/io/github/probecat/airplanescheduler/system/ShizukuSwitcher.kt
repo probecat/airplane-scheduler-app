@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import io.github.probecat.airplanescheduler.IAirplaneService
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import kotlin.coroutines.resume
@@ -16,7 +17,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
 
-class ShizukuSwitcher(private val context: Context, private val io: CoroutineDispatcher = Dispatchers.IO) : Switcher {
+class ShizukuSwitcher(
+    private val context: Context,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    @VisibleForTesting private val binderTimeoutMs: Long = BINDER_TIMEOUT_MS,
+    @VisibleForTesting private val pingBinder: () -> Boolean = Shizuku::pingBinder,
+    @VisibleForTesting private val addBinderListener: (Shizuku.OnBinderReceivedListener) -> Unit =
+        Shizuku::addBinderReceivedListenerSticky,
+    @VisibleForTesting private val removeBinderListener: (Shizuku.OnBinderReceivedListener) -> Unit = {
+        Shizuku.removeBinderReceivedListener(it)
+    },
+) : Switcher {
     private var timedOutAt = Long.MIN_VALUE / 2
 
     override fun access() =
@@ -28,22 +39,36 @@ class ShizukuSwitcher(private val context: Context, private val io: CoroutineDis
     // is not running, so the next steps of the same alarm do not wait again. A tap always waits, because Shizuku sends
     // the binder only after the app becomes active.
     override suspend fun connect(tap: Boolean): Boolean {
+        val ready = ping()
         val waitedRecently = !tap && SystemClock.elapsedRealtime() - timedOutAt < WAIT_AGAIN_AFTER_MS
-        if (Shizuku.pingBinder() || waitedRecently) return Shizuku.pingBinder()
-        val received = withTimeoutOrNull(BINDER_TIMEOUT_MS) {
-            suspendCancellableCoroutine { continuation ->
-                val listener = object : Shizuku.OnBinderReceivedListener {
-                    override fun onBinderReceived() {
-                        Shizuku.removeBinderReceivedListener(this)
-                        if (continuation.isActive) continuation.resume(Unit)
-                    }
-                }
-                Shizuku.addBinderReceivedListener(listener)
-                continuation.invokeOnCancellation { Shizuku.removeBinderReceivedListener(listener) }
-            }
-        } != null
+        if (ready || waitedRecently) return ready
+        val received = waitForBinder()
         if (!received) timedOutAt = SystemClock.elapsedRealtime()
         return received
+    }
+
+    private suspend fun waitForBinder(): Boolean {
+        var listener: Shizuku.OnBinderReceivedListener? = null
+        return try {
+            withTimeoutOrNull(binderTimeoutMs) {
+                suspendCancellableCoroutine { continuation ->
+                    val callback = Shizuku.OnBinderReceivedListener {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
+                    listener = callback
+                    addBinderListener(callback)
+                    if (ping() && continuation.isActive) continuation.resume(Unit)
+                }
+            } != null
+        } finally {
+            listener?.let(removeBinderListener)
+        }
+    }
+
+    private fun ping(): Boolean = try {
+        pingBinder()
+    } catch (_: RuntimeException) {
+        false
     }
 
     override suspend fun set(enabled: Boolean, changes: Changes): Changes {

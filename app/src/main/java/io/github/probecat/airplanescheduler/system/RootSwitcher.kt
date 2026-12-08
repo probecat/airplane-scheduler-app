@@ -6,11 +6,14 @@ import androidx.core.content.edit
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.data.Prefs
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 class RootSwitcher(
@@ -18,6 +21,7 @@ class RootSwitcher(
     private val changed: () -> Unit,
     @VisibleForTesting private val shell: List<String> = listOf("su", "-c"),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    @VisibleForTesting private val promptTimeoutSeconds: Long = PROMPT_TIMEOUT_SECONDS,
 ) : Switcher {
     private val prefs = Prefs.device(context, listOf(GRANTED))
 
@@ -53,23 +57,66 @@ class RootSwitcher(
 
     // Null when su is missing, denied, or the user did not answer its prompt in time.
     private suspend fun su(script: String): List<String>? {
-        val output = withContext(io) {
-            try {
-                val process = ProcessBuilder(shell + script).redirectErrorStream(true).start()
-                if (process.waitFor(PROMPT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                    process.inputStream.bufferedReader().readLines().takeIf { process.exitValue() == 0 }
-                } else {
-                    process.destroyForcibly()
-                    null
-                }
-            } catch (_: IOException) {
-                null
-            } catch (_: InterruptedException) {
-                null
-            }
-        }
+        val output = withContext(io) { runShell(script) }
         granted = output != null
         return output
+    }
+
+    private suspend fun runShell(script: String): List<String>? {
+        val process = startProcess(script) ?: return null
+        return try {
+            process.outputStream.close()
+            readIfSucceeded(process)
+        } catch (_: IOException) {
+            process.destroyForcibly()
+            null
+        } finally {
+            cleanup(process)
+        }
+    }
+
+    private fun startProcess(script: String): Process? = try {
+        ProcessBuilder(shell + script).redirectErrorStream(true).start()
+    } catch (_: IOException) {
+        null
+    }
+
+    private suspend fun readIfSucceeded(process: Process): List<String>? = coroutineScope {
+        val lines = async(io) { readLines(process) }
+        val succeeded = try {
+            process.waitFor(promptTimeoutSeconds, TimeUnit.SECONDS) && process.exitValue() == 0
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        if (succeeded) {
+            lines.await()
+        } else {
+            process.destroyForcibly()
+            closeQuietly(process.inputStream)
+            lines.cancel()
+            null
+        }
+    }
+
+    private fun readLines(process: Process): List<String>? = try {
+        process.inputStream.bufferedReader().use { it.readLines() }
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun cleanup(process: Process) {
+        if (process.isAlive) process.destroyForcibly()
+        closeQuietly(process.outputStream)
+        closeQuietly(process.inputStream)
+        closeQuietly(process.errorStream)
+    }
+
+    private fun closeQuietly(stream: Closeable) {
+        try {
+            stream.close()
+        } catch (_: IOException) {
+        }
     }
 
     companion object {
