@@ -85,7 +85,6 @@ class RootSwitcher(
         val succeeded = try {
             process.waitFor(PROMPT_TIMEOUT_SECONDS, TimeUnit.SECONDS) && process.exitValue() == 0
         } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
             false
         }
         if (succeeded) {

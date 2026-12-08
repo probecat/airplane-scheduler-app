@@ -102,7 +102,11 @@ class App : Application() {
             try {
                 block()
             } finally {
-                result.finish()
+                try {
+                    log.flush()
+                } finally {
+                    result.finish()
+                }
             }
         }
     }
