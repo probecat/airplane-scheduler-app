@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.probecat.airplanescheduler.core.Boundary
 import io.github.probecat.airplanescheduler.core.ScheduleActions.Plan
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleStatus
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,18 +60,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         awaitClose { app.unregisterReceiver(receiver) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalDateTime.now())
 
-    // The schedule of the running window when the app missed its start. The other flows only tell when to look again.
+    // The schedule of the running window when the app missed its start.
     val missed: StateFlow<Long?> = combine(
         app.schedules.schedules,
         now,
         app.engine.states,
         app.airplane,
         app.transitions.inFlightCount,
-    ) { _, now, _, _, _ -> app.transitions.missedSchedule(now)?.id }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    ) { schedules, now, state, airplaneOn, inFlight ->
+        Boundary.missed(schedules, now, state.started, airplaneOn, inFlight > 0)?.id
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // Notices tell whether Shizuku is ready. A new process learns this only after a short time.
     fun refresh() {
+        app.refreshAccess()
         viewModelScope.launch {
             app.switcher.connect(tap = true)
             app.refreshAccess()
@@ -113,17 +115,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return (result as? ScheduleEdits.Result.Overlaps)?.schedule
     }
 
-    fun skip(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.SKIP, offered) != null
-
-    fun postpone(id: Long, offered: ScheduleStatus): Boolean = act(id, Action.POSTPONE, offered) != null
-
-    fun unskip(id: Long, offered: ScheduleStatus): ScheduleEdits.Result? =
-        (act(id, Action.UNDO, offered) as? Plan.Edit)?.result
-
-    fun catchUp(id: Long, offered: ScheduleStatus, done: (Boolean) -> Unit): Boolean =
-        act(id, Action.TURN_ON, offered, done) != null
-
-    private fun act(id: Long, action: Action, offered: ScheduleStatus, done: (Boolean) -> Unit = {}): Plan? {
+    fun act(id: Long, action: Action, offered: ScheduleStatus, done: (Boolean) -> Unit = {}): Plan? {
         val actions = app.transitions.actions(LocalDateTime.now())
         val plan = actions.card(id, action, offered, settings.value.postponeMinutes) ?: return null
         app.log.add("App action $action for #$id")

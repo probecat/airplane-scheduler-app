@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.system
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -8,7 +9,9 @@ import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.Boundary.Started
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Engine
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -160,7 +163,7 @@ class NotificationsTest {
 
     // As if the phone was off since the start of a window that the app started, and Shizuku did not run at boot.
     private fun endMissedWithStrictBehavior() {
-        device.app.settings.update { it.copy(safeMode = false) }
+        device.app.settings.update { it.copy(behavior = Behavior.STRICT) }
         device.save(Schedule(id = 1, start = device.minute(-90), end = device.minute(-30), disableWifi = false))
         val start = LocalDateTime.now().minusMinutes(90).truncatedTo(ChronoUnit.MINUTES)
         device.airplaneOn = true
@@ -189,10 +192,102 @@ class NotificationsTest {
         assertTrue(text(device.problem(1)).contains(catchesUp))
 
         val before = device.app.settings.current
-        device.app.settings.update { it.copy(safeMode = true) }
+        device.app.settings.update { it.copy(behavior = Behavior.CONSERVATIVE) }
         device.app.transitions.settingsChanged(before, device.app.settings.current)
         assertFalse(text(device.problem(1)).contains(catchesUp))
         assertEquals(listOf(Notifier.RETRY), device.buttons(device.problem(1)))
+    }
+
+    @Test
+    fun `Retry settles owed end and refreshes access`() {
+        endMissedWithStrictBehavior()
+        assertNotNull(device.app.engine.state.owed)
+        assertEquals(AccessState.PERMISSION_NEEDED, device.app.access.value.state)
+
+        device.shizuku.works = true
+        device.tap(device.problem(1), Notifier.RETRY)
+        assertFalse(device.airplaneOn)
+        assertNull(device.problem(1))
+        assertNull(device.app.engine.state.owed)
+        assertEquals(AccessState.READY, device.app.access.value.state)
+
+        // A later access refresh must not re-settle an end that Retry already succeeded on.
+        val switches = device.shizuku.switched.size
+        device.airplaneOn = true
+        device.app.refreshAccess()
+        device.idle()
+        assertTrue(device.airplaneOn)
+        assertEquals(switches, device.shizuku.switched.size)
+    }
+
+    @Test
+    fun `notification intent with bad date or unknown phase is ignored`() {
+        device.save(soon)
+        val badDate = Intent(device.app, NotificationReceiver::class.java)
+            .setAction(Notifier.SKIP)
+            .putExtra(Notifier.ID, 1L)
+            .putExtra(Notifier.DATE, "not-a-date")
+        device.app.sendBroadcast(badDate)
+        device.idle()
+        assertTrue(device.schedules.single().skipped.isEmpty())
+
+        val badPhase = Intent(device.app, NotificationReceiver::class.java)
+            .setAction(Notifier.SKIP)
+            .putExtra(Notifier.ID, 1L)
+            .putExtra(Notifier.DATE, LocalDate.now().toString())
+            .putExtra(Notifier.PHASE, "FUTURE_PHASE")
+        device.app.sendBroadcast(badPhase)
+        device.idle()
+        assertTrue(device.schedules.single().skipped.isEmpty())
+    }
+
+    @Test
+    fun `missed end is skipped when problems channel is blocked`() {
+        val manager = device.app.getSystemService(NotificationManager::class.java)
+        manager.getNotificationChannel("problems").importance = NotificationManager.IMPORTANCE_NONE
+
+        Notifier.missedEnd(device.app, soon, Changes(airplane = true, wifi = false))
+
+        assertNull(device.problem(1))
+    }
+
+    @Test
+    fun `settling airplane mode cancels a problem posted moments ago before active list updates`() {
+        endMissedWithStrictBehavior()
+        assertNotNull(device.problem(1))
+
+        // Simulate Android's activeNotifications lagging behind Notifier's <5s post cache.
+        device.app.getSystemService(NotificationManager::class.java).cancel("problem", 1)
+        device.airplaneOn = false
+        val before = device.app.settings.current
+        device.app.settings.update { it.copy(behavior = Behavior.CONSERVATIVE) }
+        device.app.transitions.settingsChanged(before, device.app.settings.current)
+
+        assertNull(device.problem(1))
+    }
+
+    @Test
+    fun `missing Shizuku app uses missing reason and offline uses offline reason`() {
+        val missing = device.app.getString(R.string.reason_shizuku_missing)
+        val offline = device.app.getString(R.string.reason_shizuku_offline)
+
+        device.shizuku.state = AccessState.NOT_INSTALLED
+        device.save(soon)
+        assertTrue(text(device.notice(1)).contains(missing))
+
+        device.save()
+        device.shizuku.works = true
+        val running = Schedule(id = 2, start = device.minute(-30), end = device.minute(30), disableWifi = false)
+        device.save(running)
+        assertTrue(device.airplaneOn)
+
+        device.shizuku.state = AccessState.NOT_INSTALLED
+        device.save(running.copy(end = device.minute(0)))
+        assertTrue(text(device.problem(2)).contains(missing))
+
+        device.shizuku.state = AccessState.OFFLINE
+        device.tap(device.problem(2), Notifier.RETRY)
+        assertTrue(text(device.problem(2)).contains(offline))
     }
 
     private fun text(notification: Notification?) =

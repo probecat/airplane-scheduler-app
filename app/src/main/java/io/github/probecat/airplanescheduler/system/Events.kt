@@ -29,6 +29,7 @@ object Events {
     fun then(then: Engine.Then): String = when (then) {
         Engine.Then.Start -> "START"
         is Engine.Then.End -> "END #${then.schedule.id}"
+        is Engine.Then.Retry -> "RETRY #${then.scheduleId}"
         Engine.Then.Undo -> "UNDO late start"
     }
 

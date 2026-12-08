@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,8 +27,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.system.Access
@@ -40,12 +37,9 @@ import io.github.probecat.airplanescheduler.ui.AppViewModel
 import io.github.probecat.airplanescheduler.ui.Format
 import io.github.probecat.airplanescheduler.ui.ISSUES_URL
 import io.github.probecat.airplanescheduler.ui.LinkRow
-import io.github.probecat.airplanescheduler.ui.MenuItem
-import io.github.probecat.airplanescheduler.ui.OverflowMenu
 import io.github.probecat.airplanescheduler.ui.SectionHeader
 import io.github.probecat.airplanescheduler.ui.SettingRow
 import io.github.probecat.airplanescheduler.ui.Subpage
-import io.github.probecat.airplanescheduler.ui.icon
 import io.github.probecat.airplanescheduler.ui.rememberAccessRequest
 import io.github.probecat.airplanescheduler.ui.rememberFormat
 import io.github.probecat.airplanescheduler.ui.theme.LocalSuccessColors
@@ -129,11 +123,11 @@ fun HelpScreen(viewModel: AppViewModel, onBack: () -> Unit, modifier: Modifier =
 @Composable
 private fun SetupSteps(access: Access, onAllow: () -> Unit) {
     val context = LocalContext.current
-    var app by remember { mutableStateOf(ShizukuStatus.launchIntent(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { app = ShizukuStatus.launchIntent(context) }
-
-    val installed = app != null
-    val running = installed && access.state != AccessState.OFFLINE
+    val installed = access.state != AccessState.NOT_INSTALLED
+    val running = when (access.state) {
+        AccessState.READY, AccessState.PERMISSION_NEEDED -> true
+        AccessState.OFFLINE, AccessState.NOT_INSTALLED -> false
+    }
     val allowed = access.ready
     Step(
         R.drawable.ic_counter_1,
@@ -152,7 +146,9 @@ private fun SetupSteps(access: Access, onAllow: () -> Unit) {
         running,
     ) {
         if (installed) {
-            TextButton(onClick = { app?.let(context::startActivity) }) { Text(stringResource(R.string.action_open)) }
+            TextButton(onClick = { ShizukuStatus.launchIntent(context)?.let(context::startActivity) }) {
+                Text(stringResource(R.string.action_open))
+            }
         }
     }
     Step(

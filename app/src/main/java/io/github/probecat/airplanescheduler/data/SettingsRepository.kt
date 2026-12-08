@@ -16,9 +16,7 @@ data class Settings(
     // The access provider in Settings. The field and its saved key keep the old name, as renaming the key would reset
     // the saved choice.
     val backend: Backend = Backend.SHIZUKU,
-    // Behavior in Settings: true is Conservative, false is Strict. The field and its saved key keep the old Safe mode
-    // name, as renaming the key would reset saved settings and backups.
-    val safeMode: Boolean = true,
+    val behavior: Behavior = Behavior.CONSERVATIVE,
 )
 
 // [firstBackend] picks the backend when none is saved yet. Choices the user made go in [prefs] and come back with a
@@ -52,7 +50,8 @@ class SettingsRepository(context: Context, private val firstBackend: () -> Backe
             putBoolean("dynamicColor", settings.dynamicColor)
             putInt("postponeMinutes", settings.postponeMinutes)
             putInt("alertMinutes", settings.alertMinutes)
-            putBoolean("safeMode", settings.safeMode)
+            // Kept as the old boolean key, as renaming it would reset saved settings and backups.
+            putBoolean("safeMode", settings.behavior == Behavior.CONSERVATIVE)
         }
         device.edit {
             putBoolean(HIDE_SHIZUKU_READY, settings.hideShizukuReady)
@@ -72,7 +71,11 @@ class SettingsRepository(context: Context, private val firstBackend: () -> Backe
             askedNotifications = device.getBoolean(ASKED_NOTIFICATIONS, default.askedNotifications),
             backend = device.getString(BACKEND, null)
                 ?.let { name -> Backend.entries.find { it.name == name } } ?: firstBackend(),
-            safeMode = prefs.getBoolean("safeMode", default.safeMode),
+            behavior = if (prefs.getBoolean("safeMode", default.behavior == Behavior.CONSERVATIVE)) {
+                Behavior.CONSERVATIVE
+            } else {
+                Behavior.STRICT
+            },
         )
     }
 

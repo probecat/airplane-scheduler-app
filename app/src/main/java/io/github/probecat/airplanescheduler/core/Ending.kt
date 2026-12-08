@@ -23,14 +23,22 @@ data class Ending(
         get() = failed.isEmpty && !missedStart && !airplaneTurnedOff && !airplaneStaysOn && !wifiWasOff
 
     companion object {
-        // [before] is read just before the end.
-        fun of(started: Started, undo: Changes, made: Changes, before: Engine.Device, enableWifi: Boolean) = Ending(
+        // [before] is read just before the end. [reportAlready] is false for Strict ends, where radios do not stay as
+        // they were before the start.
+        fun of(
+            started: Started,
+            undo: Changes,
+            made: Changes,
+            before: Engine.Device,
+            enableWifi: Boolean,
+            reportAlready: Boolean = true,
+        ) = Ending(
             failed = undo - made,
             missedStart = started.wanted.airplane && !started.changes.airplane && !before.airplaneOn,
-            airplaneWasOn = started.already.airplane && before.airplaneOn,
+            airplaneWasOn = reportAlready && started.already.airplane && before.airplaneOn,
             airplaneTurnedOff = started.changes.airplane && !before.airplaneOn,
             airplaneStaysOn = before.airplaneOn && !made.airplane,
-            wifiWasOff = started.already.wifi && enableWifi && !before.wifiOn,
+            wifiWasOff = reportAlready && started.already.wifi && enableWifi && !before.wifiOn,
             wifiBackOn = made.wifi,
             nothingSwitched = !undo.isEmpty && made.isEmpty,
         )

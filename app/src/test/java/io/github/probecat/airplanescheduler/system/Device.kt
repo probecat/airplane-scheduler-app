@@ -93,12 +93,17 @@ class Device {
         shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
 
     inner class FakeSwitcher(private val kind: Access.Kind) : Switcher {
-        var works = true
+        var state: AccessState = AccessState.READY
+        var works: Boolean
+            get() = state == AccessState.READY
+            set(value) {
+                state = if (value) AccessState.READY else AccessState.PERMISSION_NEEDED
+            }
         var connectWait: CompletableDeferred<Unit>? = null
         var nextSwitch: CompletableDeferred<Unit>? = null
         val switched = mutableListOf<Pair<Boolean, Changes>>()
 
-        override fun access() = Access(kind, if (works) AccessState.READY else AccessState.PERMISSION_NEEDED)
+        override fun access() = Access(kind, state)
 
         override suspend fun request() = works
 

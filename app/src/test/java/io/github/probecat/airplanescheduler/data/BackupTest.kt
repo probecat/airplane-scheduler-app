@@ -59,7 +59,7 @@ class BackupTest {
         // A new setting fails here until it is placed. Device state goes in Prefs.DEVICE.
         val settings = SettingsRepository(context)
         settings.update {
-            Settings(ThemeMode.DARK, false, true, 15, 45, true, Backend.ROOT, safeMode = false)
+            Settings(ThemeMode.DARK, false, true, 15, 45, true, Backend.ROOT, behavior = Behavior.STRICT)
         }
         EngineRepository(context).state = EngineRepository.decode(
             """{"started":{"window":"2026-10-09T23:00","changes":1,"wanted":1,"already":0}}""",
@@ -67,5 +67,7 @@ class BackupTest {
         runBlocking { RootSwitcher(context, {}, shell = listOf("sh", "-c")).request() }
         val restored = setOf("theme", "dynamicColor", "postponeMinutes", "alertMinutes", "safeMode")
         assertEquals(restored, prefs(Prefs.SETTINGS).all.keys)
+        assertEquals(false, prefs(Prefs.SETTINGS).getBoolean("safeMode", true))
+        assertEquals(Behavior.STRICT, SettingsRepository(context).current.behavior)
     }
 }

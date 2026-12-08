@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.core
 
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
@@ -17,7 +18,7 @@ class StrictBehaviorTest {
         now: LocalDateTime = friday(22),
         airplaneOn: Boolean = false,
         wifiOn: Boolean = true,
-    ) = Phone(*schedules, now = now, airplaneOn = airplaneOn, wifiOn = wifiOn).apply { safe = false }
+    ) = Phone(*schedules, now = now, airplaneOn = airplaneOn, wifiOn = wifiOn).apply { behavior = Behavior.STRICT }
 
     @Test
     fun `end switches to schedule end whatever was set before`() {
@@ -124,7 +125,7 @@ class StrictBehaviorTest {
     fun `switching to Strict mid-window applies at end`() {
         val phone = Phone(night, now = friday(22), airplaneOn = true)
         phone.passTo(friday(23, 30))
-        phone.safe = false
+        phone.behavior = Behavior.STRICT
         phone.passTo(saturday(7))
         assertFalse(phone.airplaneOn)
     }
@@ -134,7 +135,7 @@ class StrictBehaviorTest {
         val phone = Phone(night, now = friday(22))
         phone.shizukuWorks = false
         phone.passTo(friday(23))
-        phone.safe = false
+        phone.behavior = Behavior.STRICT
         phone.accessReturns()
         assertFalse(phone.airplaneOn)
         assertEquals(night, phone.missedStart())
@@ -153,5 +154,30 @@ class StrictBehaviorTest {
         assertTrue(phone.airplaneOn)
         phone.accessReturns()
         assertFalse(phone.airplaneOn)
+    }
+
+    @Test
+    fun `successful retry settles owed end`() {
+        val phone = phone(night)
+        phone.passTo(friday(23))
+        phone.shizukuWorks = false
+        phone.passTo(saturday(7))
+        val failed = phone.reports.single().second.failed
+        assertTrue(phone.state.owed != null)
+
+        // A failed retry keeps the end owed.
+        assertEquals(failed, phone.retry(failed).failed)
+        assertTrue(phone.state.owed != null)
+
+        // A successful retry clears the owed end, so later access refresh does not re-settle it.
+        phone.shizukuWorks = true
+        assertEquals(Ending(Changes.NONE, wifiBackOn = true), phone.retry(failed))
+        assertFalse(phone.airplaneOn)
+        assertTrue(phone.wifiOn)
+        assertNull(phone.state.owed)
+
+        phone.airplaneOn = true
+        phone.accessReturns()
+        assertTrue(phone.airplaneOn)
     }
 }

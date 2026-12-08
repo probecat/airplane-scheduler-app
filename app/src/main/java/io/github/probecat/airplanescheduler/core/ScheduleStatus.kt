@@ -62,8 +62,8 @@ sealed interface ScheduleStatus {
             return Skipped(
                 skipped,
                 ScheduleResolver.windowEnd(schedule, skipped),
-                endedEarly = skips.any { it in schedule.endedEarly },
-                underway = skips.any { !ScheduleResolver.plannedStart(schedule, it).isAfter(now) },
+                endedEarly = skipped in schedule.endedEarly,
+                underway = !ScheduleResolver.plannedStart(schedule, skipped).isAfter(now),
             )
         }
     }

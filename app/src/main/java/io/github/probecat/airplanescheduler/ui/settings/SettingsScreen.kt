@@ -1,8 +1,6 @@
 package io.github.probecat.airplanescheduler.ui.settings
 
-import android.content.Intent
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,10 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -27,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -37,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.probecat.airplanescheduler.BuildConfig
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.data.Backend
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.data.ThemeMode
 import io.github.probecat.airplanescheduler.system.Access
@@ -159,7 +153,7 @@ private fun SchedulesSection(
     SettingRow(
         icon = R.drawable.ic_asterisk,
         title = stringResource(R.string.settings_behavior),
-        text = stringResource(behaviorLabel(settings.safeMode)),
+        text = stringResource(settings.behavior.label),
         onClick = onBehavior,
     )
 }
@@ -175,11 +169,9 @@ private fun PermissionsSection(
     val context = LocalContext.current
     var notifications by remember { mutableStateOf(notificationsAllowed(context)) }
     var exactAlarms by remember { mutableStateOf(exactAlarmsAllowed(context)) }
-    var shizukuApp by remember { mutableStateOf(ShizukuStatus.launchIntent(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         notifications = notificationsAllowed(context)
         exactAlarms = exactAlarmsAllowed(context)
-        shizukuApp = ShizukuStatus.launchIntent(context)
     }
     val requestNotifications = rememberNotificationRequest { notifications = notificationsAllowed(context) }
     Column(modifier) {
@@ -191,7 +183,7 @@ private fun PermissionsSection(
             text = stringResource(backendLabel(settings.backend)),
             onClick = onBackend,
         )
-        AccessRow(access, shizukuApp, onRequestAccess)
+        AccessRow(access, onRequestAccess)
         SettingRow(
             icon = R.drawable.ic_notifications,
             title = stringResource(R.string.settings_notifications),
@@ -246,10 +238,10 @@ private fun SettingsDialog(
     when (dialog) {
         Dialog.BEHAVIOR -> Choices(
             title = stringResource(R.string.settings_behavior),
-            options = listOf(true, false).map { it to stringResource(behaviorLabel(it)) },
-            selected = settings.safeMode,
-            onSelect = { safe ->
-                onUpdate { it.copy(safeMode = safe) }
+            options = Behavior.entries.map { it to stringResource(it.label) },
+            selected = settings.behavior,
+            onSelect = { behavior ->
+                onUpdate { it.copy(behavior = behavior) }
                 onDismiss()
             },
             onDismiss = onDismiss,
@@ -299,42 +291,32 @@ private fun SettingsDialog(
 }
 
 @Composable
-private fun AccessRow(access: Access, shizukuApp: Intent?, request: (Access) -> Unit) {
+private fun AccessRow(access: Access, request: (Access) -> Unit) {
     val context = LocalContext.current
     SettingRow(
         icon = access.state.icon,
-        title = stringResource(
-            when (access.kind) {
-                Access.Kind.SHIZUKU -> R.string.settings_shizuku
-                Access.Kind.SUI -> R.string.settings_sui
-                Access.Kind.ROOT -> R.string.settings_root
-            },
-        ),
-        text = stringResource(
-            when (access.state) {
-                AccessState.READY ->
-                    if (access.kind == Access.Kind.ROOT) R.string.status_allowed else R.string.settings_shizuku_ready
-                AccessState.OFFLINE ->
-                    if (shizukuApp != null) R.string.status_not_running else R.string.status_not_installed
-                AccessState.PERMISSION_NEEDED -> R.string.status_not_allowed
-            },
-        ),
+        title = stringResource(accessTitle(access.kind)),
+        text = stringResource(accessStatus(access)),
         trailing = when {
             access.state == AccessState.PERMISSION_NEEDED -> {
                 { TextButton(onClick = { request(access) }) { Text(stringResource(R.string.action_allow)) } }
             }
             access.kind != Access.Kind.SHIZUKU -> null
-            shizukuApp != null -> {
+            access.state == AccessState.NOT_INSTALLED -> {
                 {
-                    TextButton(onClick = { context.startActivity(shizukuApp) }) {
-                        Text(stringResource(if (access.ready) R.string.action_manage else R.string.action_open))
+                    TextButton(onClick = { context.startActivity(ShizukuStatus.repository()) }) {
+                        Text(stringResource(R.string.action_get))
                     }
                 }
             }
             else -> {
                 {
-                    TextButton(onClick = { context.startActivity(ShizukuStatus.repository()) }) {
-                        Text(stringResource(R.string.action_get))
+                    TextButton(
+                        onClick = {
+                            context.startActivity(ShizukuStatus.launchIntent(context) ?: ShizukuStatus.repository())
+                        },
+                    ) {
+                        Text(stringResource(if (access.ready) R.string.action_manage else R.string.action_open))
                     }
                 }
             }
@@ -342,7 +324,21 @@ private fun AccessRow(access: Access, shizukuApp: Intent?, request: (Access) -> 
     )
 }
 
-private fun behaviorLabel(safe: Boolean): Int = if (safe) R.string.behavior_conservative else R.string.behavior_strict
+@StringRes
+private fun accessTitle(kind: Access.Kind): Int = when (kind) {
+    Access.Kind.SHIZUKU -> R.string.settings_shizuku
+    Access.Kind.SUI -> R.string.settings_sui
+    Access.Kind.ROOT -> R.string.settings_root
+}
+
+@StringRes
+private fun accessStatus(access: Access): Int = when (access.state) {
+    AccessState.READY ->
+        if (access.kind == Access.Kind.ROOT) R.string.status_allowed else R.string.settings_shizuku_ready
+    AccessState.NOT_INSTALLED -> R.string.status_not_installed
+    AccessState.OFFLINE -> R.string.status_not_running
+    AccessState.PERMISSION_NEEDED -> R.string.status_not_allowed
+}
 
 // Sui stands in for Shizuku when it is installed.
 private fun backendLabel(backend: Backend): Int =

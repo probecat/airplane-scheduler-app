@@ -3,6 +3,7 @@ package io.github.probecat.airplanescheduler.core
 import io.github.probecat.airplanescheduler.core.Boundary.Started
 import io.github.probecat.airplanescheduler.core.Boundary.Step
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDateTime
 
@@ -37,6 +38,8 @@ object Engine {
 
         // The user switched airplane mode.
         data object Touched : Event
+
+        data class Retry(val scheduleId: Long, val changes: Changes) : Event
     }
 
     sealed interface Effect {
@@ -44,13 +47,23 @@ object Engine {
 
         data class Report(val schedule: Schedule, val ending: Ending) : Effect
 
+        data class Retried(val ending: Ending) : Effect
+
         data class MissedEnd(val schedule: Schedule?, val left: Changes) : Effect
     }
 
     sealed interface Then {
         data object Start : Then
 
-        data class End(val started: Started, val schedule: Schedule, val before: Device, val natural: Boolean) : Then
+        data class End(
+            val started: Started,
+            val schedule: Schedule,
+            val before: Device,
+            val natural: Boolean,
+            val reportAlready: Boolean = true,
+        ) : Then
+
+        data class Retry(val scheduleId: Long) : Then
 
         // Undoes what a start switched when the switch finished after its window ended.
         data object Undo : Then
@@ -58,9 +71,8 @@ object Engine {
 
     data class Result(val state: State, val effects: List<Effect> = emptyList())
 
-    // [safe] is the Behavior setting: true is Conservative, false is Strict. See [Settings.safeMode].
-    fun on(state: State, event: Event, device: Device, safe: Boolean = true): Result {
-        if (!safe) return Reconcile.on(state, event, device)
+    fun on(state: State, event: Event, device: Device, behavior: Behavior = Behavior.CONSERVATIVE): Result {
+        if (behavior == Behavior.STRICT) return Reconcile.on(state, event, device)
         return conservative(state, event, device)
     }
 
@@ -85,7 +97,8 @@ object Engine {
                 Result(state.copy(started = null), forget(started, event.schedules, device))
             }
         }
-        is Event.Switched -> switched(state, event.switch, event.made)
+        is Event.Switched -> switched(state, event.switch, event.made, device)
+        is Event.Retry -> Result(state, listOf(Effect.Switch(false, event.changes, Then.Retry(event.scheduleId))))
         // Only Reconcile owes switches.
         is Event.Ready, Event.Touched -> Result(state)
     }
@@ -121,16 +134,28 @@ object Engine {
         Step.None -> Result(state)
     }
 
-    internal fun switched(state: State, switch: Effect.Switch, made: Changes): Result = when (val then = switch.then) {
-        Then.Start -> state.started?.let { Result(state.copy(started = it.copy(changes = it.changes + made))) }
-            ?: Result(state, listOf(Effect.Switch(false, made, Then.Undo)))
-        is Then.End -> {
-            val ending = Ending.of(then.started, switch.changes, made, then.before, then.schedule.enableWifi)
-            val reported = then.natural || !ending.failed.isEmpty
-            Result(state, listOfNotNull(Effect.Report(then.schedule, ending).takeIf { reported }))
+    internal fun switched(state: State, switch: Effect.Switch, made: Changes, device: Device): Result =
+        when (val then = switch.then) {
+            Then.Start -> state.started?.let { Result(state.copy(started = it.copy(changes = it.changes + made))) }
+                ?: Result(state, listOf(Effect.Switch(false, made, Then.Undo)))
+            is Then.End -> {
+                val ending = Ending.of(
+                    then.started,
+                    switch.changes,
+                    made,
+                    then.before,
+                    then.schedule.enableWifi,
+                    reportAlready = then.reportAlready,
+                )
+                val reported = then.natural || !ending.failed.isEmpty
+                Result(state, listOfNotNull(Effect.Report(then.schedule, ending).takeIf { reported }))
+            }
+            is Then.Retry -> {
+                val ending = Ending.retried(switch.changes, made, device.airplaneOn)
+                Result(state, listOf(Effect.Retried(ending)))
+            }
+            Then.Undo -> Result(state)
         }
-        Then.Undo -> Result(state)
-    }
 
     internal fun forget(started: Started, schedules: List<Schedule>, device: Device): List<Effect> {
         val schedule = ScheduleResolver.activeSchedule(schedules, started.window)

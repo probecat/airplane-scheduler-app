@@ -22,9 +22,8 @@ import io.github.probecat.airplanescheduler.core.Notice
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
 import io.github.probecat.airplanescheduler.core.ScheduleStatus
 import io.github.probecat.airplanescheduler.data.Schedule
-import io.github.probecat.airplanescheduler.ui.Format
+import io.github.probecat.airplanescheduler.text.scheduleFormatter
 import io.github.probecat.airplanescheduler.ui.MainActivity
-import io.github.probecat.airplanescheduler.ui.format
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -63,20 +62,50 @@ object Notifier {
 
     private enum class Kind { NOTICE, REPORT, PROBLEM }
 
+    private data class PostKey(val tag: String, val id: Long)
+
+    private data class PostedMeta(
+        val key: String? = null,
+        val phase: Notice.Phase? = null,
+        val kind: Kind? = null,
+        val channel: String? = null,
+        val changes: Changes = Changes.NONE,
+        val title: String = "",
+        val plain: String? = null,
+    ) {
+        fun toBundle(): Bundle = Bundle().apply {
+            putString(KEY, key)
+            putString(PHASE, phase?.name)
+            putString(KIND, kind?.name)
+            putString(CHANNEL, channel)
+            putInt(CHANGES, changes.bits)
+            putString(TITLE, title)
+            plain?.let { putString(PLAIN, it) }
+        }
+
+        companion object {
+            fun fromBundle(extras: Bundle): PostedMeta = PostedMeta(
+                key = extras.getString(KEY),
+                phase = extras.getString(PHASE)?.let { name -> Notice.Phase.entries.find { it.name == name } },
+                kind = extras.getString(KIND)?.let { name -> Kind.entries.find { it.name == name } },
+                channel = extras.getString(CHANNEL),
+                changes = Changes.of(extras.getInt(CHANGES)),
+                title = extras.getString(TITLE).orEmpty(),
+                plain = extras.getString(PLAIN),
+            )
+        }
+    }
+
     // Android applies posts and cancels a moment later, so its list can still show a notice that a report
     // just replaced. For a few seconds, what this process last did with a notification wins over the list.
-    // A cancel leaves an empty bundle.
-    private class Latest(val extras: Bundle, val at: Long = SystemClock.elapsedRealtime())
+    // A cancel leaves a null meta.
+    private class Latest(val meta: PostedMeta?, val at: Long = SystemClock.elapsedRealtime())
 
-    private val latest = ConcurrentHashMap<Long, Latest>()
-
-    // The same for problems, which use their own tag.
-    private val latestProblems = ConcurrentHashMap<Long, Latest>()
+    private val latest = ConcurrentHashMap<PostKey, Latest>()
 
     @VisibleForTesting
     internal fun forgetPosts() {
         latest.clear()
-        latestProblems.clear()
     }
 
     // Who a report is about. The schedule can be deleted before the user taps Retry.
@@ -138,41 +167,47 @@ object Notifier {
         val manager = NotificationManagerCompat.from(app)
         val wanted = wanted(app, now)
         val active = manager.activeNotifications
-        val posted = posted(active, TAG, latest)
+        val posted = posted(active, TAG)
         val dismissed = keepDismissed(app, wanted)
         for ((id, notice) in wanted) {
             val (content, phase) = notice
             val key = content.toString()
             val previous = posted[id]
             val wasDismissed = dismissed.getString(id.toString(), null) == key
-            val alreadyPosted = previous?.getString(KEY) == key && previous.getString(PHASE) == phase.name
+            val alreadyPosted = previous?.key == key && previous.phase == phase
             if (wasDismissed || alreadyPosted) continue
             // A notice that turns into a problem alerts the user. Other updates are silent.
-            val alert = content.channel == PROBLEMS && previous?.getString(CHANNEL) != PROBLEMS
+            val alert = content.channel == PROBLEMS && previous?.channel != PROBLEMS
             post(app, id, content, now, alert, phase)
         }
-        for ((id, extras) in posted) {
-            if (id !in wanted && extras.getString(KIND) == Kind.NOTICE.name) {
-                manager.cancel(TAG, id.toInt())
-                latest[id] = Latest(Bundle())
-            }
+        for ((id, meta) in posted) {
+            if (id !in wanted && meta.kind == Kind.NOTICE) cancel(app, TAG, id)
         }
-        cancelSettled(app, manager, active)
+        cancelSettled(app, active)
         dropCatchUp(app, active, now)
     }
 
-    private fun posted(active: List<StatusBarNotification>, tag: String, latest: Map<Long, Latest>) =
-        active.filter { it.tag == tag }.associate { it.id.toLong() to it.notification.extras } +
-            latest.filterValues { SystemClock.elapsedRealtime() - it.at < LATEST_MILLIS }.mapValues { it.value.extras }
+    private fun posted(active: List<StatusBarNotification>, tag: String): Map<Long, PostedMeta> {
+        val now = SystemClock.elapsedRealtime()
+        val result = active
+            .filter { it.tag == tag }
+            .associate { it.id.toLong() to PostedMeta.fromBundle(it.notification.extras) }
+            .toMutableMap()
+        for ((key, entry) in latest) {
+            if (key.tag != tag || now - entry.at >= LATEST_MILLIS) continue
+            val meta = entry.meta
+            if (meta == null) result.remove(key.id) else result[key.id] = meta
+        }
+        return result
+    }
 
     // A problem stops promising a catch-up once the app owes nothing, for example after switching to Conservative or a
     // new window replaced what the app owed.
     private fun dropCatchUp(app: App, active: List<StatusBarNotification>, now: LocalDateTime) {
         if (app.transitions.owesSwitch) return
-        for ((id, extras) in posted(active, PROBLEM_TAG, latestProblems)) {
-            val plain = extras.getString(PLAIN) ?: continue
-            val changes = Changes.of(extras.getInt(CHANGES))
-            post(app, id, problem(app, extras.getString(TITLE).orEmpty(), plain, changes), now)
+        for ((id, meta) in posted(active, PROBLEM_TAG)) {
+            val plain = meta.plain ?: continue
+            post(app, id, problem(app, meta.title, plain, meta.changes), now)
         }
     }
 
@@ -188,17 +223,14 @@ object Notifier {
     }
 
     // Takes down a report of what an end left switched once the user switched it back.
-    private fun cancelSettled(app: App, manager: NotificationManagerCompat, active: List<StatusBarNotification>) {
+    private fun cancelSettled(app: App, active: List<StatusBarNotification>) {
         val airplane = RadioState.airplaneOn(app)
         val wifi = RadioState.wifiOn(app)
-        for (problem in active.filter { it.tag == PROBLEM_TAG }) {
-            val left = Changes.of(problem.notification.extras.getInt(CHANGES))
+        for ((id, meta) in posted(active, PROBLEM_TAG)) {
+            val left = meta.changes
             val airplaneSettled = !left.airplane || !airplane
             val wifiSettled = !left.wifi || wifi
-            if (airplaneSettled && wifiSettled) {
-                manager.cancel(PROBLEM_TAG, problem.id)
-                latestProblems[problem.id.toLong()] = Latest(Bundle())
-            }
+            if (airplaneSettled && wifiSettled) cancel(app, PROBLEM_TAG, id)
         }
     }
 
@@ -221,7 +253,7 @@ object Notifier {
         dismissed(context).edit { putString(id.toString(), key) }
     }
 
-    fun report(context: Context, schedule: Schedule) = Report(schedule.id, format(context).title(schedule))
+    fun report(context: Context, schedule: Schedule) = Report(schedule.id, scheduleFormatter(context).title(schedule))
 
     fun ended(context: Context, schedule: Schedule, ending: Ending) = ended(context, report(context, schedule), ending)
 
@@ -229,10 +261,7 @@ object Notifier {
         val app = App.from(context)
         if (!canPost(app)) return
         val content = if (ending.failed.isEmpty) endReport(app, report, ending) else endProblem(app, report, ending)
-        if (content.kind != Kind.PROBLEM) {
-            NotificationManagerCompat.from(app).cancel(PROBLEM_TAG, report.id.toInt())
-            latestProblems[report.id] = Latest(Bundle())
-        }
+        if (content.kind != Kind.PROBLEM) cancel(app, PROBLEM_TAG, report.id)
         if (shows(app, content.channel)) post(app, report.id, content, LocalDateTime.now())
     }
 
@@ -271,7 +300,7 @@ object Notifier {
         ) {
             app.getString(R.string.notification_both_were_set)
         } else {
-            sentences(app, app.getString(airplane), wifi?.let(app::getString))
+            scheduleFormatter(app).sentences(app.getString(airplane), wifi?.let(app::getString))
         }
         val until = if (ending.clean) LocalDateTime.now().plusMinutes(CLEAN_END_SHOWS_MINUTES) else null
         return Content(Kind.REPORT, SCHEDULES, report.title, text, until = until)
@@ -296,12 +325,14 @@ object Notifier {
     // The app was not running when a window ended, so what it switched stays switched.
     fun missedEnd(context: Context, schedule: Schedule?, left: Changes) {
         val app = App.from(context)
-        if (!canPost(app)) return
+        if (!canPost(app) || !shows(app, PROBLEMS)) return
         val retry = if (left.airplane) R.string.notification_turn_off else R.string.notification_turn_on_wifi
+        val subject = schedule?.let { scheduleFormatter(app).title(it) }
+            ?: app.getString(R.string.notification_unknown_schedule)
         val content = Content(
             Kind.PROBLEM,
             PROBLEMS,
-            schedule?.let { format(app).title(it) } ?: app.getString(R.string.notification_unknown_schedule),
+            subject,
             app.getString(R.string.notification_missed_end),
             actions = listOf(Action(RETRY, app.getString(retry))),
             changes = left,
@@ -311,7 +342,7 @@ object Notifier {
 
     // What schedules' notices show at [now]. [problem] says why the app cannot switch, if it cannot.
     private class Notices(private val app: App, private val now: LocalDateTime) {
-        private val format = format(app)
+        private val format = scheduleFormatter(app)
         private val problem = accessProblem(app)
         private val minutes = app.settings.current.postponeMinutes
 
@@ -385,11 +416,10 @@ object Notifier {
     }
 
     // With Strict behavior, the app switches what it owes once it can.
-    private fun catchesUp(app: App, text: String): String =
-        sentences(app, text, app.getString(R.string.notification_catches_up).takeIf { app.transitions.owesSwitch })
-
-    private fun sentences(context: Context, first: String, second: String?): String =
-        second?.let { context.getString(R.string.sentences, first, it) } ?: first
+    private fun catchesUp(app: App, text: String): String = scheduleFormatter(app).sentences(
+        text,
+        app.getString(R.string.notification_catches_up).takeIf { app.transitions.owesSwitch },
+    )
 
     // Android drops posts to a blocked channel. The notice that a post replaces then stays up.
     private fun shows(context: Context, channel: String): Boolean =
@@ -400,13 +430,8 @@ object Notifier {
         val access = app.switcher.access()
         return when (access.state) {
             AccessState.READY -> null
-            AccessState.OFFLINE -> app.getString(
-                if (access.kind == Access.Kind.SHIZUKU && ShizukuStatus.launchIntent(app) == null) {
-                    R.string.reason_shizuku_missing
-                } else {
-                    R.string.reason_shizuku_offline
-                },
-            )
+            AccessState.NOT_INSTALLED -> app.getString(R.string.reason_shizuku_missing)
+            AccessState.OFFLINE -> app.getString(R.string.reason_shizuku_offline)
             AccessState.PERMISSION_NEEDED -> app.getString(
                 when (access.kind) {
                     Access.Kind.SHIZUKU -> R.string.reason_shizuku_permission
@@ -430,16 +455,15 @@ object Notifier {
         phase: Notice.Phase? = null,
     ) {
         val tag = if (content.kind == Kind.PROBLEM) PROBLEM_TAG else TAG
-        val key = content.toString()
-        val extras = Bundle().apply {
-            putString(KEY, key)
-            putString(PHASE, phase?.name)
-            putString(KIND, content.kind.name)
-            putString(CHANNEL, content.channel)
-            putInt(CHANGES, content.changes.bits)
-            putString(TITLE, content.subject)
-            content.plain?.let { putString(PLAIN, it) }
-        }
+        val meta = PostedMeta(
+            key = content.toString(),
+            phase = phase,
+            kind = content.kind,
+            channel = content.channel,
+            changes = content.changes,
+            title = content.subject,
+            plain = content.plain,
+        )
         // Clears Settings or Help above the schedules list, so the schedule's sheet opens there.
         val open = Intent(app, MainActivity::class.java)
             .setData("$tag:$id".toUri())
@@ -469,7 +493,7 @@ object Notifier {
                     NotificationCompat.CATEGORY_STATUS
                 },
             )
-            .addExtras(extras)
+            .addExtras(meta.toBundle())
         content.until?.let { builder.setTimeoutAfter(maxOf(millis(it) - millis(now), 1)) }
         if (content.kind == Kind.NOTICE) {
             builder.setDeleteIntent(broadcast(app, DISMISSED, id, content))
@@ -478,7 +502,12 @@ object Notifier {
             builder.addAction(0, action.label, broadcast(app, action.action, id, content, phase))
         }
         NotificationManagerCompat.from(app).notify(tag, id.toInt(), builder.build())
-        (if (tag == TAG) latest else latestProblems)[id] = Latest(extras)
+        latest[PostKey(tag, id)] = Latest(meta)
+    }
+
+    private fun cancel(app: App, tag: String, id: Long) {
+        NotificationManagerCompat.from(app).cancel(tag, id.toInt())
+        latest[PostKey(tag, id)] = Latest(null)
     }
 
     private fun broadcast(
