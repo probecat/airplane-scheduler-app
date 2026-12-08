@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.probecat.airplanescheduler.BuildConfig
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.data.Backend
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.data.ThemeMode
 import io.github.probecat.airplanescheduler.system.Access
@@ -159,7 +160,7 @@ private fun SchedulesSection(
     SettingRow(
         icon = R.drawable.ic_asterisk,
         title = stringResource(R.string.settings_behavior),
-        text = stringResource(behaviorLabel(settings.safeMode)),
+        text = stringResource(settings.behavior.label),
         onClick = onBehavior,
     )
 }
@@ -246,10 +247,10 @@ private fun SettingsDialog(
     when (dialog) {
         Dialog.BEHAVIOR -> Choices(
             title = stringResource(R.string.settings_behavior),
-            options = listOf(true, false).map { it to stringResource(behaviorLabel(it)) },
-            selected = settings.safeMode,
-            onSelect = { safe ->
-                onUpdate { it.copy(safeMode = safe) }
+            options = Behavior.entries.map { it to stringResource(it.label) },
+            selected = settings.behavior,
+            onSelect = { behavior ->
+                onUpdate { it.copy(behavior = behavior) }
                 onDismiss()
             },
             onDismiss = onDismiss,
@@ -341,8 +342,6 @@ private fun AccessRow(access: Access, shizukuApp: Intent?, request: (Access) -> 
         },
     )
 }
-
-private fun behaviorLabel(safe: Boolean): Int = if (safe) R.string.behavior_conservative else R.string.behavior_strict
 
 // Sui stands in for Shizuku when it is installed.
 private fun backendLabel(backend: Backend): Int =

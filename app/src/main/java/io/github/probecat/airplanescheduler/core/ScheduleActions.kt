@@ -24,6 +24,15 @@ class ScheduleActions(
     fun notice(id: Long, action: Action, date: LocalDate, phase: Notice.Phase?, minutes: Int = 0): Plan? =
         plan(id, action, minutes) { it.date == date && (phase == null || phase == Notice.Phase.of(it)) }
 
+    // True while the schedule still offers the same catch-up for the same window start.
+    fun stillValid(plan: Plan.CatchUp): Boolean {
+        val schedule = schedules.find { it.id == plan.id } ?: return false
+        val current = status(schedule) ?: return false
+        return current == plan.offered &&
+            Action.TURN_ON in current.actions &&
+            ScheduleResolver.startOf(schedule, current.date) == plan.start
+    }
+
     private fun plan(id: Long, action: Action, minutes: Int, matches: (ScheduleStatus) -> Boolean): Plan? {
         val schedule = schedules.find { it.id == id } ?: return null
         val status = status(schedule)?.takeIf(matches) ?: return null

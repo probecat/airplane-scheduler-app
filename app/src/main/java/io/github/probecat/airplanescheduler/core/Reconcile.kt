@@ -50,6 +50,7 @@ object Reconcile {
         // Android delivers changes to a background app late and merged, so airplane mode switched off and on again
         // can look unchanged.
         Event.Touched -> Result(state.copy(owed = state.owed?.let { it.copy(touched = it.touched(device) + AIRPLANE) }))
+        is Event.Retry -> Engine.on(state, event, device)
         is Event.Switched -> switched(state, event, device)
     }
 
@@ -61,13 +62,14 @@ object Reconcile {
     }
 
     private fun edit(state: State, event: Event.Edit, device: Device): Result {
-        val step = Boundary.atEdit(event.old, event.new, event.now, state.started)
-        if (step !is Step.End) return conservative(state, event, device)
-        val before = checkNotNull(ScheduleResolver.window(event.old, event.now))
-        val running = state.started?.takeIf { it.window == before.start } ?: return conservative(state, event, device)
+        val before = ScheduleResolver.window(event.old, event.now)
+        val after = ScheduleResolver.window(event.new, event.now)
+        val running = before?.let { state.started?.takeIf { started -> started.window == it.start } }
+        if (before == null || after != null || running == null) return conservative(state, event, device)
+        val schedule = event.new.find { it.id == before.schedule.id } ?: before.schedule
         val kept = state.wifiKeptUntil?.isAfter(event.now) == true
-        val next = State(wifiKeptUntil = Boundary.keptWifi(running, device.wifiOn, step.until, kept))
-        return Result(next, listOf(switch(running, checkNotNull(step.schedule), device, device, natural = false)))
+        val next = State(wifiKeptUntil = Boundary.keptWifi(running, device.wifiOn, before.end, kept))
+        return Result(next, listOf(switch(running, schedule, device, device, natural = false)))
     }
 
     // Starts a window that the app missed while the phone was off. An end that passed meanwhile is caught up.
@@ -114,8 +116,7 @@ object Reconcile {
         return Result(State(), listOf(switch(started, schedule, device, settled, natural = true)))
     }
 
-    // Nothing stays as it was before the start, so the report does not say so. [wanted] keeps whether the start meant
-    // Wi-Fi off, also for when this end is owed.
+    // Nothing stays as it was before the start, so the report omits "was already on/off" messages.
     private fun switch(
         started: Started,
         schedule: Schedule,
@@ -124,15 +125,14 @@ object Reconcile {
         natural: Boolean,
     ): Effect.Switch {
         val wifiOff = started.wanted.wifi || started.already.wifi
-        val record = started.copy(wanted = started.wanted.copy(wifi = wifiOff), already = Changes.NONE)
         val changes = Changes(settled.airplaneOn, wifiOff && schedule.enableWifi && !settled.wifiOn)
-        return Effect.Switch(false, changes, Then.End(record, schedule, device, natural))
+        return Effect.Switch(false, changes, Then.End(started, schedule, device, natural, reportAlready = false))
     }
 
     // A switch that failed is owed, and one that worked settles what was owed. A switch that finishes after the next
     // start or end leaves what that one owes.
     private fun switched(state: State, event: Event.Switched, device: Device): Result {
-        val result = Engine.switched(state, event.switch, event.made)
+        val result = Engine.switched(state, event.switch, event.made, device)
         val failed = !(event.switch.changes - event.made).isEmpty
         val owed = when (val then = event.switch.then) {
             Then.Start -> if (state.started == null) return result else Owed(device).takeIf { failed }
@@ -141,8 +141,21 @@ object Reconcile {
             } else {
                 Owed(device, ended = then.started, schedule = then.schedule.id).takeIf { failed }
             }
+            is Then.Retry -> retriedOwed(state, then.scheduleId, event.switch.changes, event.made, device)
             Then.Undo -> return result
         }
         return result.copy(state = result.state.copy(owed = owed))
+    }
+
+    private fun retriedOwed(state: State, scheduleId: Long, wanted: Changes, made: Changes, device: Device): Owed? {
+        val owed = state.owed ?: return null
+        val matchesEnd = state.started == null && owed.ended != null && owed.schedule == scheduleId
+        if (!matchesEnd || wanted.isEmpty) return owed
+        if ((wanted - made).isEmpty) return null
+        val seen = Device(
+            airplaneOn = if (made.airplane) device.airplaneOn else owed.seen.airplaneOn,
+            wifiOn = if (made.wifi) device.wifiOn else owed.seen.wifiOn,
+        )
+        return owed.copy(seen = seen)
     }
 }

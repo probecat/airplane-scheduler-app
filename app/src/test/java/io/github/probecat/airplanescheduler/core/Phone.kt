@@ -6,6 +6,7 @@ import io.github.probecat.airplanescheduler.core.Engine.Event
 import io.github.probecat.airplanescheduler.core.ScheduleActions.Plan
 import io.github.probecat.airplanescheduler.core.ScheduleEdits.Result
 import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -35,13 +36,14 @@ class Phone(
     var state = Engine.State()
     var shizukuWorks = true
 
-    var safe = true
+    var behavior = Behavior.CONSERVATIVE
 
     // While this is set, switches wait for [finishSwitches], as when Shizuku is slow to answer.
     var holdSwitches = false
     private val held = mutableListOf<Effect.Switch>()
 
     val reports = mutableListOf<Pair<Schedule, Ending>>()
+    private val retried = mutableListOf<Ending>()
 
     // What forgotten windows left switched. The app reports this and does not undo it.
     val leftSwitched = mutableListOf<Changes>()
@@ -112,10 +114,9 @@ class Phone(
     fun delete(id: Long) = commit(ScheduleEdits.delete(schedules, id))
 
     // The Retry on the notification after an end failed to undo [changes].
-    fun retry(changes: Changes): Ending {
-        val made = if (shizukuWorks) changes else Changes.NONE
-        apply(false, made)
-        return Ending.retried(changes, made, airplaneOn)
+    fun retry(changes: Changes, id: Long = schedules.first().id): Ending {
+        send(Event.Retry(id, changes))
+        return retried.removeAt(retried.lastIndex)
     }
 
     // Shizuku runs again, so the app catches up what it owes.
@@ -146,12 +147,13 @@ class Phone(
     }
 
     private fun send(event: Event) {
-        val result = Engine.on(state, event, Engine.Device(airplaneOn, wifiOn), safe)
+        val result = Engine.on(state, event, Engine.Device(airplaneOn, wifiOn), behavior)
         state = result.state
         for (effect in result.effects) {
             when (effect) {
                 is Effect.Switch -> if (holdSwitches) held += effect else finish(effect)
                 is Effect.Report -> reports += effect.schedule to effect.ending
+                is Effect.Retried -> retried += effect.ending
                 is Effect.MissedEnd -> leftSwitched += effect.left
             }
         }

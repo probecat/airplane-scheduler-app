@@ -7,7 +7,7 @@ import io.github.probecat.airplanescheduler.core.Engine
 import io.github.probecat.airplanescheduler.core.ScheduleActions
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
-import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import java.time.LocalDateTime
@@ -74,7 +74,7 @@ class ScheduleTransitions(private val app: App) {
         is ScheduleActions.Plan.Edit -> save(plan.result)
         is ScheduleActions.Plan.CatchUp -> app.launch {
             val now = LocalDateTime.now()
-            if (actions(now).card(plan.id, Action.TURN_ON, plan.offered) != plan) {
+            if (!actions(now).stillValid(plan)) {
                 afterCatchUp(null)
                 return@launch
             }
@@ -102,41 +102,44 @@ class ScheduleTransitions(private val app: App) {
             AlarmScheduler.scheduleAll(app)
             Notifier.refresh(app)
         }
-        if (before.safeMode != after.safeMode) {
-            app.log.add("Behavior ${if (after.safeMode) "CONSERVATIVE" else "STRICT"}")
-            if (after.safeMode) app.engine.state = app.engine.state.copy(owed = null)
+        if (before.behavior != after.behavior) {
+            app.log.add("Behavior ${after.behavior.name}")
+            if (after.behavior == Behavior.CONSERVATIVE) app.engine.state = app.engine.state.copy(owed = null)
             Notifier.refresh(app)
         }
     }
 
-    val owesSwitch: Boolean get() = !app.settings.current.safeMode && app.engine.state.owed != null
+    val owesSwitch: Boolean
+        get() = app.settings.current.behavior == Behavior.STRICT && app.engine.state.owed != null
 
     fun missedSchedule(now: LocalDateTime): Schedule? =
         Boundary.missed(app.schedules.all, now, app.engine.state.started, RadioState.airplaneOn(app), switching)
 
     suspend fun retryEnd(changes: Changes, report: Notifier.Report) {
-        val made = holding { app.switcher.set(false, changes) }
-        logSwitch("RETRY #${report.id}", false, changes, made)
-        Notifier.ended(app, report, Ending.retried(changes, made, RadioState.airplaneOn(app)))
+        dispatch(Engine.Event.Retry(report.id, changes)) { ending ->
+            Notifier.ended(app, report, ending)
+        }
     }
 
-    private suspend fun dispatch(event: Engine.Event) = holding { apply(event) }
+    private suspend fun dispatch(event: Engine.Event, onRetried: (Ending) -> Unit = {}) =
+        holding { apply(event, onRetried) }
 
-    private suspend fun apply(event: Engine.Event) {
-        val result = Engine.on(app.engine.state, event, RadioState.device(app), app.settings.current.safeMode)
+    private suspend fun apply(event: Engine.Event, onRetried: (Ending) -> Unit = {}) {
+        val result = Engine.on(app.engine.state, event, RadioState.device(app), app.settings.current.behavior)
         app.engine.state = result.state
         if (event is Engine.Event.Alarm && result.effects.isEmpty()) app.log.add("No switch needed")
-        for (effect in result.effects) perform(effect)
+        for (effect in result.effects) perform(effect, onRetried)
     }
 
-    private suspend fun perform(effect: Engine.Effect) {
+    private suspend fun perform(effect: Engine.Effect, onRetried: (Ending) -> Unit = {}) {
         when (effect) {
             is Engine.Effect.Switch -> {
                 val made = app.switcher.set(effect.enabled, effect.changes)
                 logSwitch(Events.then(effect.then), effect.enabled, effect.changes, made)
-                apply(Engine.Event.Switched(effect, made))
+                apply(Engine.Event.Switched(effect, made), onRetried)
             }
             is Engine.Effect.Report -> Notifier.ended(app, effect.schedule, effect.ending)
+            is Engine.Effect.Retried -> onRetried(effect.ending)
             is Engine.Effect.MissedEnd -> {
                 val schedule = effect.schedule?.let { "#${it.id}" } ?: "a deleted schedule"
                 app.log.add("Missed END of $schedule and left switched: ${Events.changes(effect.left)}")

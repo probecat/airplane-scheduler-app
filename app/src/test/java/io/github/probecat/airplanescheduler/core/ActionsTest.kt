@@ -185,4 +185,44 @@ class ActionsTest {
         val once = night.copy(days = emptySet(), date = fridayDate)
         assertFalse(ScheduleEdits.restored(listOf(once), friday(23, 30)).single().enabled)
     }
+
+    @Test
+    fun `skipping postponed or paused window clears its delay and pause`() {
+        val postponed = ScheduleResolver.postpone(night, friday(22, 30), 30)
+        assertTrue(fridayDate in postponed.delayed)
+        val skippedPostponed = ScheduleResolver.skip(postponed, friday(22, 35))
+        assertEquals(setOf(fridayDate), skippedPostponed.skipped)
+        assertTrue(skippedPostponed.delayed.isEmpty())
+        assertTrue(skippedPostponed.paused.isEmpty())
+
+        val paused = ScheduleResolver.postpone(night, friday(23, 30), 30)
+        assertTrue(fridayDate in paused.delayed)
+        assertTrue(fridayDate in paused.paused)
+        val skippedPaused = ScheduleResolver.skip(paused, friday(23, 35))
+        assertEquals(setOf(fridayDate), skippedPaused.skipped)
+        assertTrue(skippedPaused.delayed.isEmpty())
+        assertTrue(skippedPaused.paused.isEmpty())
+    }
+
+    @Test
+    fun `skipped status uses chosen date for endedEarly and underway`() {
+        val tomorrow = fridayDate.plusDays(1)
+        val bothSkipped = night.copy(
+            skipped = setOf(fridayDate, tomorrow),
+            endedEarly = setOf(tomorrow),
+        )
+        assertEquals(
+            ScheduleStatus.Skipped(fridayDate, saturday(7), endedEarly = false, underway = false),
+            ScheduleStatus.of(bothSkipped, friday(21), missed = false),
+        )
+        assertEquals(
+            ScheduleStatus.Skipped(fridayDate, saturday(7), endedEarly = false, underway = true),
+            ScheduleStatus.of(bothSkipped, friday(23, 30), missed = false),
+        )
+        val firstEndedEarly = bothSkipped.copy(endedEarly = setOf(fridayDate))
+        assertEquals(
+            ScheduleStatus.Skipped(fridayDate, saturday(7), endedEarly = true, underway = true),
+            ScheduleStatus.of(firstEndedEarly, friday(23, 30), missed = false),
+        )
+    }
 }

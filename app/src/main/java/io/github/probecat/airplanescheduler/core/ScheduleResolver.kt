@@ -21,9 +21,16 @@ object ScheduleResolver {
     // miss the start also shows this early, whatever the user set for upcoming notices.
     const val AHEAD_MINUTES = 60L
 
-    // Windows that touch act as one chain. [start] is where the chain began, [inFirst] says whether
-    // [now] is still in its first window, and [disableWifi] is that first window's option.
-    data class Window(val start: LocalDateTime, val inFirst: Boolean, val disableWifi: Boolean)
+    // Windows that touch act as one chain. [start] is where the chain began, [end] is when the active window ends,
+    // [schedule] is the active schedule, [inFirst] says whether [now] is still in its first window, and [disableWifi]
+    // is that first window's option.
+    data class Window(
+        val start: LocalDateTime,
+        val end: LocalDateTime,
+        val schedule: Schedule,
+        val inFirst: Boolean,
+        val disableWifi: Boolean,
+    )
 
     // The chain that ended most recently: where it began, and its last window's schedule.
     data class Ended(val window: LocalDateTime, val schedule: Schedule)
@@ -86,8 +93,8 @@ object ScheduleResolver {
         val date = nextDate(schedule, now) ?: return schedule
         return schedule.copy(
             skipped = recent(schedule.skipped, now) + date,
-            delayed = recent(schedule.delayed, now),
-            paused = recent(schedule.paused, now),
+            delayed = recent(schedule.delayed, now) - date,
+            paused = recent(schedule.paused, now) - date,
             endedEarly = recent(schedule.endedEarly, now) + setOfNotNull(date.takeIf { running }),
             endedAfter = recent(schedule.endedAfter, now) +
                 listOfNotNull(date.takeIf { running }?.let { it to minutesAfterStart(schedule, it, now) }),
@@ -128,7 +135,7 @@ object ScheduleResolver {
     fun expire(schedules: List<Schedule>, now: LocalDateTime): List<Schedule> =
         schedules.map { if (it.enabled && hasEnded(it, now)) it.copy(enabled = false) else it }
 
-    fun isActive(schedule: Schedule, now: LocalDateTime): Boolean = windowStart(schedule, now) != null
+    fun isActive(schedule: Schedule, now: LocalDateTime): Boolean = runningDate(schedule, now) != null
 
     // Overlaps are refused, so at most one schedule matches.
     fun activeSchedule(schedules: List<Schedule>, now: LocalDateTime): Schedule? =
@@ -136,9 +143,17 @@ object ScheduleResolver {
 
     fun window(schedules: List<Schedule>, now: LocalDateTime): Window? {
         val live = live(schedules)
-        val active = activeSchedule(live, now) ?: return null
-        val (first, start) = firstOfChain(active, live, now) ?: return null
-        return Window(start, inFirst = first.id == active.id, disableWifi = first.disableWifi)
+        val (active, date) = live.firstNotNullOfOrNull { schedule ->
+            runningDate(schedule, now)?.let { schedule to it }
+        } ?: return null
+        val (first, start) = firstOfChain(active, startOf(active, date), live)
+        return Window(
+            start = start,
+            end = windowEnd(active, date),
+            schedule = active,
+            inFirst = first.id == active.id,
+            disableWifi = first.disableWifi,
+        )
     }
 
     // Callers ask outside a window, so the most recent end closes a chain.
@@ -220,9 +235,6 @@ object ScheduleResolver {
         }
     }
 
-    private fun windowStart(schedule: Schedule, now: LocalDateTime): LocalDateTime? =
-        runningDate(schedule, now)?.let { startOf(schedule, it) }
-
     // Pausing counts from now, and postponing again from the postponed start.
     private fun postponedStart(schedule: Schedule, date: LocalDate, now: LocalDateTime, minutes: Int) =
         maxOf(startOf(schedule, date), now.truncatedTo(ChronoUnit.MINUTES)).plusMinutes(minutes.toLong())
@@ -235,11 +247,11 @@ object ScheduleResolver {
 
     private fun firstOfChain(
         active: Schedule,
+        activeStart: LocalDateTime,
         live: List<Schedule>,
-        now: LocalDateTime,
-    ): Pair<Schedule, LocalDateTime>? {
+    ): Pair<Schedule, LocalDateTime> {
         var current = active
-        var start = windowStart(active, now) ?: return null
+        var start = activeStart
         val seen = mutableSetOf(active.id)
         while (true) {
             val boundary = start

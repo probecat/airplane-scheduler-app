@@ -55,7 +55,7 @@ object Boundary {
         val window = ScheduleResolver.window(schedules, now) ?: return null
         if (started?.window != window.start && now < window.start.plusMinutes(1)) return null
         if (started?.window == window.start && (started.changes.airplane || started.already.airplane)) return null
-        return ScheduleResolver.activeSchedule(schedules, now)
+        return window.schedule
     }
 
     // Returns what a start saves before it switches, and what it switches. When the user turns on a missed start, the
@@ -88,14 +88,13 @@ object Boundary {
         val running = started?.takeIf { it.window == before.start }
         return when {
             after == null -> {
-                val active = checkNotNull(ScheduleResolver.activeSchedule(old, now))
-                val schedule = new.find { it.id == active.id } ?: active
+                val schedule = new.find { it.id == before.schedule.id } ?: before.schedule
                 Step.End(
                     running?.let {
                         ConnectivityPlan.end(it.changes, schedule.enableWifi)
                     } ?: Changes.NONE,
                     schedule,
-                    ScheduleResolver.windowEnd(active, checkNotNull(ScheduleResolver.nextDate(active, now))),
+                    before.end,
                 )
             }
             running != null && after.start != before.start -> Step.Move(running.copy(window = after.start))

@@ -8,7 +8,9 @@ import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.Boundary.Started
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Engine
+import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -160,7 +162,7 @@ class NotificationsTest {
 
     // As if the phone was off since the start of a window that the app started, and Shizuku did not run at boot.
     private fun endMissedWithStrictBehavior() {
-        device.app.settings.update { it.copy(safeMode = false) }
+        device.app.settings.update { it.copy(behavior = Behavior.STRICT) }
         device.save(Schedule(id = 1, start = device.minute(-90), end = device.minute(-30), disableWifi = false))
         val start = LocalDateTime.now().minusMinutes(90).truncatedTo(ChronoUnit.MINUTES)
         device.airplaneOn = true
@@ -189,10 +191,53 @@ class NotificationsTest {
         assertTrue(text(device.problem(1)).contains(catchesUp))
 
         val before = device.app.settings.current
-        device.app.settings.update { it.copy(safeMode = true) }
+        device.app.settings.update { it.copy(behavior = Behavior.CONSERVATIVE) }
         device.app.transitions.settingsChanged(before, device.app.settings.current)
         assertFalse(text(device.problem(1)).contains(catchesUp))
         assertEquals(listOf(Notifier.RETRY), device.buttons(device.problem(1)))
+    }
+
+    @Test
+    fun `Retry settles owed end and refreshes access`() {
+        endMissedWithStrictBehavior()
+        assertNotNull(device.app.engine.state.owed)
+        assertEquals(AccessState.PERMISSION_NEEDED, device.app.access.value.state)
+
+        device.shizuku.works = true
+        device.tap(device.problem(1), Notifier.RETRY)
+        assertFalse(device.airplaneOn)
+        assertNull(device.problem(1))
+        assertNull(device.app.engine.state.owed)
+        assertEquals(AccessState.READY, device.app.access.value.state)
+
+        // A later access refresh must not re-settle an end that Retry already succeeded on.
+        val switches = device.shizuku.switched.size
+        device.airplaneOn = true
+        device.app.refreshAccess()
+        device.idle()
+        assertTrue(device.airplaneOn)
+        assertEquals(switches, device.shizuku.switched.size)
+    }
+
+    @Test
+    fun `notification intent with bad date or unknown phase is ignored`() {
+        device.save(soon)
+        val badDate = Intent(device.app, NotificationReceiver::class.java)
+            .setAction(Notifier.SKIP)
+            .putExtra(Notifier.ID, 1L)
+            .putExtra(Notifier.DATE, "not-a-date")
+        device.app.sendBroadcast(badDate)
+        device.idle()
+        assertTrue(device.schedules.single().skipped.isEmpty())
+
+        val badPhase = Intent(device.app, NotificationReceiver::class.java)
+            .setAction(Notifier.SKIP)
+            .putExtra(Notifier.ID, 1L)
+            .putExtra(Notifier.DATE, LocalDate.now().toString())
+            .putExtra(Notifier.PHASE, "FUTURE_PHASE")
+        device.app.sendBroadcast(badPhase)
+        device.idle()
+        assertTrue(device.schedules.single().skipped.isEmpty())
     }
 
     private fun text(notification: Notification?) =
