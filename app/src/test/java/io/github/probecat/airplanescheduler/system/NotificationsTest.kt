@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.system
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -193,6 +194,49 @@ class NotificationsTest {
         device.app.transitions.settingsChanged(before, device.app.settings.current)
         assertFalse(text(device.problem(1)).contains(catchesUp))
         assertEquals(listOf(Notifier.RETRY), device.buttons(device.problem(1)))
+    }
+
+    @Test
+    fun `missed end is skipped when problems channel is blocked`() {
+        val manager = device.app.getSystemService(NotificationManager::class.java)
+        manager.getNotificationChannel("problems").importance = NotificationManager.IMPORTANCE_NONE
+
+        Notifier.missedEnd(device.app, soon, Changes(airplane = true, wifi = false))
+
+        assertNull(device.problem(1))
+    }
+
+    @Test
+    fun `settling airplane mode cancels a problem posted moments ago before active list updates`() {
+        endMissedWithStrictBehavior()
+        assertNotNull(device.problem(1))
+
+        // Simulate Android's activeNotifications lagging behind Notifier's <5s post cache.
+        device.app.getSystemService(NotificationManager::class.java).cancel("problem", 1)
+        device.airplaneOn = false
+        val before = device.app.settings.current
+        device.app.settings.update { it.copy(safeMode = true) }
+        device.app.transitions.settingsChanged(before, device.app.settings.current)
+
+        assertNull(device.problem(1))
+    }
+
+    @Test
+    fun `active problem is settled and drops catch-up from notification extras after cache expires`() {
+        endMissedWithStrictBehavior()
+        val catchesUp = device.app.getString(R.string.notification_catches_up)
+        Notifier.forgetPosts()
+
+        val before = device.app.settings.current
+        device.app.settings.update { it.copy(safeMode = true) }
+        device.app.transitions.settingsChanged(before, device.app.settings.current)
+        assertNotNull(device.problem(1))
+        assertFalse(text(device.problem(1)).contains(catchesUp))
+
+        Notifier.forgetPosts()
+        device.airplaneOn = false
+        Notifier.refresh(device.app)
+        assertNull(device.problem(1))
     }
 
     private fun text(notification: Notification?) =

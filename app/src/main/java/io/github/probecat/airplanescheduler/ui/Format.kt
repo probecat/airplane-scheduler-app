@@ -1,10 +1,7 @@
 package io.github.probecat.airplanescheduler.ui
 
 import android.content.Context
-import android.content.res.Resources
 import android.text.format.DateFormat
-import androidx.annotation.PluralsRes
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -20,13 +17,14 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
-import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.text.ResourceStrings
+import io.github.probecat.airplanescheduler.text.ScheduleFormatter
+import io.github.probecat.airplanescheduler.text.Strings
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
@@ -34,48 +32,32 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
 
-// String resources, behind an interface so unit tests can read them without Android.
-interface Strings {
-    fun get(@StringRes id: Int, vararg args: Any): String
-
-    fun plural(@PluralsRes id: Int, count: Int, vararg args: Any): String
-}
-
-private class ResourceStrings(private val resources: Resources) : Strings {
-    override fun get(id: Int, vararg args: Any): String = resources.getString(id, *args)
-
-    override fun plural(id: Int, count: Int, vararg args: Any): String = resources.getQuantityString(id, count, *args)
-}
-
 class Format(val is24Hour: Boolean, val locale: Locale, private val strings: Strings) {
-    private val clock = DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm", locale)
-    private val marker = DateTimeFormatter.ofPattern("a", locale)
+    private val plain = ScheduleFormatter(is24Hour, locale, strings)
 
     val week: List<DayOfWeek> = WeekFields.of(locale).firstDayOfWeek.let { first ->
         List(7) { first.plus(it.toLong()) }
     }
 
-    fun time(minute: Int): String = time(minute, markerSize = TextUnit.Unspecified).text
+    fun time(minute: Int): String = plain.time(minute)
 
-    fun time(time: LocalDateTime): String = time(ScheduleTime.minuteOf(time))
+    fun time(time: LocalDateTime): String = plain.time(time)
 
-    fun time(minute: Int, markerSize: TextUnit, markerWeight: FontWeight? = null): AnnotatedString {
-        val time = LocalTime.of(minute / 60, minute % 60)
-        return buildAnnotatedString {
-            append(clock.format(time))
-            if (!is24Hour) {
+    fun time(minute: Int, markerSize: TextUnit, markerWeight: FontWeight? = null): AnnotatedString =
+        buildAnnotatedString {
+            append(plain.clockText(minute))
+            plain.markerText(minute)?.let { marker ->
                 // A narrow space keeps the marker close to the digits when it is smaller than them.
-                val space = if (markerSize.isSpecified) NARROW_NBSP else NBSP
+                val space = if (markerSize.isSpecified) NARROW_NBSP else ScheduleFormatter.NBSP
                 withStyle(SpanStyle(fontSize = markerSize, fontWeight = markerWeight)) {
-                    append("$space${marker.format(time)}")
+                    append("$space$marker")
                 }
             }
         }
-    }
 
-    fun title(schedule: Schedule): String = schedule.name.ifBlank { window(schedule) }
+    fun title(schedule: Schedule): String = plain.title(schedule)
 
-    fun window(schedule: Schedule): String = "${time(schedule.start)} – ${time(schedule.end)}"
+    fun window(schedule: Schedule): String = plain.window(schedule)
 
     fun window(schedule: Schedule, markerSize: TextUnit, markerWeight: FontWeight? = null): AnnotatedString =
         buildAnnotatedString {
@@ -144,7 +126,7 @@ class Format(val is24Hour: Boolean, val locale: Locale, private val strings: Str
     // A delayed window whose planned start has passed, as when paused.
     fun resumes(start: LocalDateTime): String = strings.get(R.string.postpone_resumes_at, time(start))
 
-    fun sentences(first: String, second: String): String = strings.get(R.string.sentences, first, second)
+    fun sentences(first: String, second: String?): String = plain.sentences(first, second)
 
     private fun short(day: DayOfWeek): String = day.getDisplayName(TextStyle.SHORT, locale)
 
@@ -163,27 +145,11 @@ class Format(val is24Hour: Boolean, val locale: Locale, private val strings: Str
     }
 
     // Minutes are left out once it is a day or more.
-    fun duration(minutes: Int): String {
-        val days = minutes / ScheduleTime.DAY
-        val hours = minutes % ScheduleTime.DAY / 60
-        val rest = minutes % 60
-        fun days() = strings.plural(R.plurals.duration_days, days, days)
-        fun hours() = strings.plural(R.plurals.duration_hours, hours, hours)
-        fun minutes() = strings.plural(R.plurals.duration_minutes, rest, rest)
-        return when {
-            days > 0 && hours == 0 -> days()
-            days > 0 -> strings.get(R.string.duration_pair, days(), hours())
-            hours == 0 -> minutes()
-            rest == 0 -> hours()
-            else -> strings.get(R.string.duration_pair, hours(), minutes())
-        }
-    }
+    fun duration(minutes: Int): String = plain.duration(minutes)
 
     companion object {
         val MARKER = 0.35.em
 
-        // Keeps "11:00 PM" on one line.
-        private const val NBSP = '\u00A0'
         private const val NARROW_NBSP = '\u202F'
     }
 }
