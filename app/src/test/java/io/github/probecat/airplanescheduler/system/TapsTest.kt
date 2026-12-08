@@ -3,6 +3,7 @@ package io.github.probecat.airplanescheduler.system
 import io.github.probecat.airplanescheduler.core.ScheduleEdits
 import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import io.github.probecat.airplanescheduler.ui.AppViewModel
 import java.time.LocalDateTime
 import kotlinx.coroutines.CompletableDeferred
@@ -36,7 +37,7 @@ class TapsTest {
         val offered = device.app.transitions.actions(LocalDateTime.now()).status(device.schedules.single())!!
         assertNotNull(viewModel.act(1, Action.POSTPONE, offered))
         assertNull(viewModel.act(1, Action.POSTPONE, offered))
-        assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
+        assertEquals(listOf(WindowOverride.Delayed(30)), device.schedules.single().overrides.values.toList())
     }
 
     @Test
@@ -47,8 +48,7 @@ class TapsTest {
         device.tap(device.notice(1), Notifier.POSTPONE)
 
         assertNull(viewModel.act(1, Action.SKIP, offered))
-        assertTrue(device.schedules.single().skipped.isEmpty())
-        assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
+        assertEquals(listOf(WindowOverride.Delayed(30)), device.schedules.single().overrides.values.toList())
     }
 
     @Test

@@ -2,16 +2,25 @@ package io.github.probecat.airplanescheduler.data
 
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.DateTimeParseException
-import kotlinx.serialization.KSerializer
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 
-@Serializable
+// Per-date override for a schedule window, keyed by its planned start date.
+sealed interface WindowOverride {
+    val skips: Boolean
+        get() = when (this) {
+            Skipped, is EndedEarly -> true
+            is Delayed -> false
+        }
+
+    // Window left out without running (skipped ahead of time or after a missed start).
+    data object Skipped : WindowOverride
+
+    // Running window ended early. [afterMinutes] is minutes after the planned start when ended, or null if unknown.
+    data class EndedEarly(val afterMinutes: Int? = null) : WindowOverride
+
+    // Window start moved later by [minutes]; its end stays. [paused] is true when paused while running.
+    data class Delayed(val minutes: Int, val paused: Boolean = false) : WindowOverride
+}
+
 data class Schedule(
     val id: Long,
     val name: String = "",
@@ -20,41 +29,15 @@ data class Schedule(
     val end: Int,
     // Days the window starts on. None means it runs once, starting on [date].
     val days: Set<DayOfWeek> = EVERY_DAY,
-    @Serializable(with = DateSerializer::class)
     val date: LocalDate? = null,
     val enabled: Boolean = true,
     val disableWifi: Boolean = true,
     val enableWifi: Boolean = true,
-    // Start dates of windows left out by skipping them or ending them early.
-    val skipped: Set<SerializableDate> = emptySet(),
-    // Of those, the windows that were running, so they ended early. A missed start was never running.
-    val endedEarly: Set<SerializableDate> = emptySet(),
-    // Of those, minutes after the planned start when each was ended. If missing, that time is unknown.
-    val endedAfter: Map<SerializableDate, Int> = emptyMap(),
-    // Minutes that postponing or pausing moved a window's start, by its start date. Its end stays.
-    val delayed: Map<SerializableDate, Int> = emptyMap(),
-    // Of those, the windows that were paused while running.
-    val paused: Set<SerializableDate> = emptySet(),
+    val overrides: Map<LocalDate, WindowOverride> = emptyMap(),
 ) {
     val once: Boolean get() = days.isEmpty()
 
     companion object {
         val EVERY_DAY: Set<DayOfWeek> = DayOfWeek.entries.toSet()
-    }
-}
-
-private typealias SerializableDate =
-    @Serializable(with = DateSerializer::class)
-    LocalDate
-
-private object DateSerializer : KSerializer<LocalDate> {
-    override val descriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
-
-    override fun deserialize(decoder: Decoder): LocalDate = try {
-        LocalDate.parse(decoder.decodeString())
-    } catch (e: DateTimeParseException) {
-        throw SerializationException(e.message)
     }
 }

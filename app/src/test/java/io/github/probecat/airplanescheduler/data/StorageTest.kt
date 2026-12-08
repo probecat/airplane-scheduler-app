@@ -35,13 +35,54 @@ class StorageTest {
             enabled = false,
             disableWifi = false,
             enableWifi = false,
-            skipped = setOf(date),
-            endedEarly = setOf(date),
-            delayed = mapOf(date.plusDays(1) to 30),
-            paused = setOf(date.plusDays(1)),
+            overrides = mapOf(
+                date to WindowOverride.EndedEarly(),
+                date.plusDays(1) to WindowOverride.Delayed(30, paused = true),
+            ),
         )
         assertEquals(ScheduleRepository.Read(listOf(schedule), lost = false), ScheduleRepository.read(stored))
         assertEquals(listOf(schedule), ScheduleRepository.read(ScheduleRepository.encode(listOf(schedule))).schedules)
+    }
+
+    @Test
+    fun `all override kinds round-trip with identical json`() {
+        val stored = """[{"id":1,"name":"Night","start":1380,"end":420,"days":["MONDAY"],"date":null,""" +
+            """"enabled":true,"disableWifi":true,"enableWifi":true,""" +
+            """"skipped":["2026-10-08","2026-10-09","2026-10-10"],""" +
+            """"endedEarly":["2026-10-09","2026-10-10"],"endedAfter":{"2026-10-10":45},""" +
+            """"delayed":{"2026-10-11":30,"2026-10-12":20},"paused":["2026-10-12"]}]"""
+        val schedule = Schedule(
+            id = 1,
+            name = "Night",
+            start = 1380,
+            end = 420,
+            days = setOf(MONDAY),
+            overrides = mapOf(
+                LocalDate.of(2026, 10, 8) to WindowOverride.Skipped,
+                LocalDate.of(2026, 10, 9) to WindowOverride.EndedEarly(),
+                LocalDate.of(2026, 10, 10) to WindowOverride.EndedEarly(afterMinutes = 45),
+                LocalDate.of(2026, 10, 11) to WindowOverride.Delayed(30, paused = false),
+                LocalDate.of(2026, 10, 12) to WindowOverride.Delayed(20, paused = true),
+            ),
+        )
+        assertEquals(ScheduleRepository.Read(listOf(schedule), lost = false), ScheduleRepository.read(stored))
+        assertEquals(stored, ScheduleRepository.encode(listOf(schedule)))
+        assertEquals(schedule, ScheduleRepository.decode(ScheduleRepository.encode(schedule)))
+    }
+
+    @Test
+    fun `legacy inconsistent overrides follow runtime precedence`() {
+        val stored = """[{"id":1,"start":1380,"end":420,"skipped":["2026-10-09","2026-10-10"],""" +
+            """"endedEarly":["2026-10-11"],"endedAfter":{"2026-10-10":15,"2026-10-11":20},""" +
+            """"delayed":{"2026-10-09":30},"paused":["2026-10-09","2026-10-12"]}]"""
+        val overrides = ScheduleRepository.read(stored).schedules.single().overrides
+        assertEquals(
+            mapOf(
+                LocalDate.of(2026, 10, 9) to WindowOverride.Skipped,
+                LocalDate.of(2026, 10, 10) to WindowOverride.Skipped,
+            ),
+            overrides,
+        )
     }
 
     @Test

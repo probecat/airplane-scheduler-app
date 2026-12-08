@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.core
 
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -53,7 +54,7 @@ sealed interface ScheduleStatus {
                 val start = ScheduleResolver.startOf(schedule, date)
                 if (!start.isAfter(now)) return Running(date, ScheduleResolver.windowEnd(schedule, date), missed)
                 val delay = ScheduleResolver.delay(schedule, now)
-                if (delay?.due == true) return Paused(date, start, postponed = date !in schedule.paused)
+                if (delay?.due == true) return Paused(date, start, postponed = !delay.paused)
                 Upcoming(date, start, postponed = delay != null, soon = !start.isAfter(ahead))
             }
             if (upcoming?.soon == true) return upcoming
@@ -62,7 +63,7 @@ sealed interface ScheduleStatus {
             return Skipped(
                 skipped,
                 ScheduleResolver.windowEnd(schedule, skipped),
-                endedEarly = skipped in schedule.endedEarly,
+                endedEarly = schedule.overrides[skipped] is WindowOverride.EndedEarly,
                 underway = !ScheduleResolver.plannedStart(schedule, skipped).isAfter(now),
             )
         }

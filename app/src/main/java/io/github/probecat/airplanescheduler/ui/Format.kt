@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.isSpecified
 import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.ScheduleResolver
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import io.github.probecat.airplanescheduler.text.ResourceStrings
 import io.github.probecat.airplanescheduler.text.ScheduleFormatter
 import io.github.probecat.airplanescheduler.text.Strings
@@ -104,7 +105,7 @@ class Format(val is24Hour: Boolean, val locale: Locale, private val strings: Str
     // "Skipped until tomorrow" for the window that started on [date]. A window later today gives its time instead.
     // A window ended early gives how long ago instead of the next start.
     fun skipped(schedule: Schedule, date: LocalDate, now: LocalDateTime): String {
-        if (date in schedule.endedEarly) return endedEarly(schedule, date, now)
+        if (schedule.overrides[date] is WindowOverride.EndedEarly) return endedEarly(schedule, date, now)
         val next = ScheduleResolver.nextWindow(schedule, now) ?: return strings.get(R.string.skipped)
         val day = if (next.toLocalDate() == now.toLocalDate()) {
             time(next)

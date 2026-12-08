@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.core
 
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -36,7 +37,7 @@ object ScheduleResolver {
     data class Ended(val window: LocalDateTime, val schedule: Schedule)
 
     // A postponed window that has not started yet. [due] is true when its planned start passed, as after a pause.
-    data class Delay(val date: LocalDate, val start: LocalDateTime, val due: Boolean)
+    data class Delay(val date: LocalDate, val start: LocalDateTime, val due: Boolean, val paused: Boolean)
 
     fun isValid(schedule: Schedule): Boolean =
         schedule.start != schedule.end && (!schedule.once || schedule.date != null)
@@ -65,40 +66,42 @@ object ScheduleResolver {
 
     fun plannedStart(schedule: Schedule, date: LocalDate): LocalDateTime = ScheduleTime.on(date, schedule.start)
 
-    fun startOf(schedule: Schedule, date: LocalDate): LocalDateTime =
-        plannedStart(schedule, date).plusMinutes(schedule.delayed[date]?.toLong() ?: 0)
+    fun startOf(schedule: Schedule, date: LocalDate): LocalDateTime {
+        val delay = (schedule.overrides[date] as? WindowOverride.Delayed)?.minutes ?: 0
+        return plannedStart(schedule, date).plusMinutes(delay.toLong())
+    }
 
     private fun minutesAfterStart(schedule: Schedule, date: LocalDate, now: LocalDateTime): Int =
         Duration.between(plannedStart(schedule, date), now).toMinutes().toInt()
 
     // When the window that started on [date] was ended early, if known.
     fun endedAt(schedule: Schedule, date: LocalDate): LocalDateTime? =
-        schedule.endedAfter[date]?.let { plannedStart(schedule, date).plusMinutes(it.toLong()) }
+        (schedule.overrides[date] as? WindowOverride.EndedEarly)?.afterMinutes
+            ?.let { plannedStart(schedule, date).plusMinutes(it.toLong()) }
 
     fun windowEnd(schedule: Schedule, date: LocalDate): LocalDateTime =
         plannedStart(schedule, date).plusMinutes(ScheduleTime.duration(schedule.start, schedule.end).toLong())
 
     fun pendingSkips(schedule: Schedule, now: LocalDateTime): Set<LocalDate> =
-        schedule.skipped.filterTo(mutableSetOf()) { windowEnd(schedule, it).isAfter(now) }
+        schedule.overrides.filter { (date, override) -> override.skips && windowEnd(schedule, date).isAfter(now) }.keys
 
     fun delay(schedule: Schedule, now: LocalDateTime): Delay? {
-        val date = nextDate(schedule, now)?.takeIf { it in schedule.delayed } ?: return null
+        val date = nextDate(schedule, now) ?: return null
+        val delayed = schedule.overrides[date] as? WindowOverride.Delayed ?: return null
         val start = startOf(schedule, date).takeIf { it.isAfter(now) } ?: return null
-        return Delay(date, start, due = !plannedStart(schedule, date).isAfter(now))
+        return Delay(date, start, due = !plannedStart(schedule, date).isAfter(now), paused = delayed.paused)
     }
 
     // Leaves out the window that is running, or else the next one. [running] is true when the app
     // started it, so it ends early. Skips stay while [lastEnd] can still look back at their windows.
     fun skip(schedule: Schedule, now: LocalDateTime, running: Boolean = false): Schedule {
         val date = nextDate(schedule, now) ?: return schedule
-        return schedule.copy(
-            skipped = recent(schedule.skipped, now) + date,
-            delayed = recent(schedule.delayed, now) - date,
-            paused = recent(schedule.paused, now) - date,
-            endedEarly = recent(schedule.endedEarly, now) + setOfNotNull(date.takeIf { running }),
-            endedAfter = recent(schedule.endedAfter, now) +
-                listOfNotNull(date.takeIf { running }?.let { it to minutesAfterStart(schedule, it, now) }),
-        )
+        val override = if (running) {
+            WindowOverride.EndedEarly(minutesAfterStart(schedule, date, now))
+        } else {
+            WindowOverride.Skipped
+        }
+        return schedule.copy(overrides = recent(schedule.overrides, now) + (date to override))
     }
 
     // Moves the start of the next window [minutes] later, or pauses the running one until then. If no part
@@ -109,10 +112,8 @@ object ScheduleResolver {
         val running = isActive(schedule, now)
         if (!start.isBefore(windowEnd(schedule, date))) return skip(schedule, now, running)
         val delay = Duration.between(plannedStart(schedule, date), start).toMinutes().toInt()
-        val paused = recent(schedule.paused, now) - date
         return schedule.copy(
-            delayed = recent(schedule.delayed, now) + (date to delay),
-            paused = if (running) paused + date else paused,
+            overrides = recent(schedule.overrides, now) + (date to WindowOverride.Delayed(delay, paused = running)),
         )
     }
 
@@ -125,11 +126,7 @@ object ScheduleResolver {
 
     // Undoes [skip] and [postpone] for windows that have not ended.
     fun unskip(schedule: Schedule, now: LocalDateTime): Schedule = schedule.copy(
-        skipped = schedule.skipped - pendingSkips(schedule, now),
-        endedEarly = schedule.endedEarly - pendingSkips(schedule, now),
-        endedAfter = schedule.endedAfter - pendingSkips(schedule, now),
-        delayed = schedule.delayed.filterKeys { !windowEnd(schedule, it).isAfter(now) },
-        paused = schedule.paused.filterTo(mutableSetOf()) { !windowEnd(schedule, it).isAfter(now) },
+        overrides = schedule.overrides.filterKeys { !windowEnd(schedule, it).isAfter(now) },
     )
 
     fun expire(schedules: List<Schedule>, now: LocalDateTime): List<Schedule> =
@@ -218,8 +215,8 @@ object ScheduleResolver {
 
     private fun live(schedules: List<Schedule>) = schedules.filter { it.enabled && isValid(it) }
 
-    private fun startsOn(schedule: Schedule, date: LocalDate): Boolean =
-        date !in schedule.skipped && if (schedule.once) date == schedule.date else date.dayOfWeek in schedule.days
+    private fun startsOn(schedule: Schedule, date: LocalDate): Boolean = schedule.overrides[date]?.skips != true &&
+        if (schedule.once) date == schedule.date else date.dayOfWeek in schedule.days
 
     private fun weekdays(schedule: Schedule): Set<DayOfWeek> =
         if (schedule.once) setOf(checkNotNull(schedule.date).dayOfWeek) else schedule.days
@@ -239,11 +236,8 @@ object ScheduleResolver {
     private fun postponedStart(schedule: Schedule, date: LocalDate, now: LocalDateTime, minutes: Int) =
         maxOf(startOf(schedule, date), now.truncatedTo(ChronoUnit.MINUTES)).plusMinutes(minutes.toLong())
 
-    private fun recent(dates: Set<LocalDate>, now: LocalDateTime): Set<LocalDate> =
-        dates.filterTo(mutableSetOf()) { it.isAfter(now.toLocalDate().minusDays(SKIP_KEPT_DAYS)) }
-
-    private fun <T> recent(delays: Map<LocalDate, T>, now: LocalDateTime): Map<LocalDate, T> =
-        delays.filterKeys { it.isAfter(now.toLocalDate().minusDays(SKIP_KEPT_DAYS)) }
+    private fun recent(overrides: Map<LocalDate, WindowOverride>, now: LocalDateTime): Map<LocalDate, WindowOverride> =
+        overrides.filterKeys { it.isAfter(now.toLocalDate().minusDays(SKIP_KEPT_DAYS)) }
 
     private fun firstOfChain(
         active: Schedule,

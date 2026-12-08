@@ -11,6 +11,7 @@ import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Engine
 import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
@@ -37,7 +38,7 @@ class NotificationsTest {
         val notice = device.notice(1)
         assertEquals(listOf(Notifier.POSTPONE, Notifier.SKIP), device.buttons(notice))
         device.tap(notice, Notifier.SKIP)
-        assertEquals(1, device.schedules.single().skipped.size)
+        assertEquals(listOf(WindowOverride.Skipped), device.schedules.single().overrides.values.toList())
         assertNull(device.notice(1))
     }
 
@@ -77,7 +78,7 @@ class NotificationsTest {
         val notice = device.notice(1)
         device.tap(notice, Notifier.POSTPONE)
         device.tap(notice, Notifier.POSTPONE)
-        assertEquals(listOf(30), device.schedules.single().delayed.values.toList())
+        assertEquals(listOf(WindowOverride.Delayed(30)), device.schedules.single().overrides.values.toList())
         assertNull(device.notice(1))
     }
 
@@ -96,7 +97,7 @@ class NotificationsTest {
 
         device.tap(missed, Notifier.SKIP)
         assertTrue(device.airplaneOn)
-        assertTrue(device.schedules.single().skipped.isEmpty())
+        assertTrue(device.schedules.single().overrides.isEmpty())
     }
 
     @Test
@@ -229,7 +230,7 @@ class NotificationsTest {
             .putExtra(Notifier.DATE, "not-a-date")
         device.app.sendBroadcast(badDate)
         device.idle()
-        assertTrue(device.schedules.single().skipped.isEmpty())
+        assertTrue(device.schedules.single().overrides.isEmpty())
 
         val badPhase = Intent(device.app, NotificationReceiver::class.java)
             .setAction(Notifier.SKIP)
@@ -238,7 +239,7 @@ class NotificationsTest {
             .putExtra(Notifier.PHASE, "FUTURE_PHASE")
         device.app.sendBroadcast(badPhase)
         device.idle()
-        assertTrue(device.schedules.single().skipped.isEmpty())
+        assertTrue(device.schedules.single().overrides.isEmpty())
     }
 
     @Test

@@ -2,6 +2,7 @@ package io.github.probecat.airplanescheduler.core
 
 import io.github.probecat.airplanescheduler.core.ScheduleStatus.Action
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -74,7 +75,10 @@ class ActionsTest {
     fun `no Postpone when nothing of window would remain`() {
         val short = night.copy(end = at(23, 20))
         assertNull(ScheduleResolver.postponedTo(short, friday(22, 30), 30))
-        assertEquals(setOf(fridayDate), ScheduleResolver.postpone(short, friday(22, 30), 30).skipped)
+        assertEquals(
+            mapOf(fridayDate to WindowOverride.Skipped),
+            ScheduleResolver.postpone(short, friday(22, 30), 30).overrides,
+        )
     }
 
     @Test
@@ -92,7 +96,7 @@ class ActionsTest {
         assertEquals(setOf(Action.SKIP, Action.UNDO), phone.status()!!.actions)
         assertEquals(saturday(7), ScheduleResolver.windowEnd(phone.schedule(), fridayDate))
         assertTrue(phone.undo())
-        assertTrue(phone.schedule().paused.isEmpty())
+        assertTrue(phone.schedule().overrides.isEmpty())
     }
 
     @Test
@@ -128,7 +132,7 @@ class ActionsTest {
         assertTrue(phone.notificationTap(Action.POSTPONE, night.id, fridayDate))
         assertFalse(phone.postpone(offered = dialog))
         assertFalse(phone.skip(offered = dialog))
-        assertEquals(mapOf(fridayDate to 30), phone.schedule().delayed)
+        assertEquals(mapOf(fridayDate to WindowOverride.Delayed(30)), phone.schedule().overrides)
     }
 
     @Test
@@ -137,7 +141,7 @@ class ActionsTest {
         val dialog = phone.status()
         assertTrue(phone.notificationTap(Action.SKIP, night.id, fridayDate))
         assertFalse(phone.skip(offered = dialog))
-        assertEquals(setOf(fridayDate), phone.schedule().skipped)
+        assertEquals(mapOf(fridayDate to WindowOverride.Skipped), phone.schedule().overrides)
     }
 
     @Test
@@ -146,7 +150,7 @@ class ActionsTest {
         assertFalse(phone.notificationTap(Action.SKIP, night.id, fridayDate.minusDays(1)))
         phone.notificationTap(Action.POSTPONE, night.id, fridayDate)
         assertFalse(phone.notificationTap(Action.POSTPONE, night.id, fridayDate))
-        assertEquals(mapOf(fridayDate to 30), phone.schedule().delayed)
+        assertEquals(mapOf(fridayDate to WindowOverride.Delayed(30)), phone.schedule().overrides)
     }
 
     @Test
@@ -156,7 +160,7 @@ class ActionsTest {
         phone.notificationTap(Action.SKIP, night.id, fridayDate)
         phone.save(open.copy(name = "Sleep"))
         assertEquals("Sleep", phone.schedule().name)
-        assertEquals(setOf(fridayDate), phone.schedule().skipped)
+        assertEquals(mapOf(fridayDate to WindowOverride.Skipped), phone.schedule().overrides)
     }
 
     @Test
@@ -164,7 +168,7 @@ class ActionsTest {
         val phone = Phone(night, now = friday(22, 30))
         phone.postpone()
         phone.save(phone.schedule().copy(end = at(8)))
-        assertTrue(phone.schedule().delayed.isEmpty())
+        assertTrue(phone.schedule().overrides.isEmpty())
         phone.passTo(friday(23))
         assertTrue(phone.airplaneOn)
     }
@@ -189,18 +193,13 @@ class ActionsTest {
     @Test
     fun `skipping postponed or paused window clears its delay and pause`() {
         val postponed = ScheduleResolver.postpone(night, friday(22, 30), 30)
-        assertTrue(fridayDate in postponed.delayed)
+        assertEquals(WindowOverride.Delayed(30, paused = false), postponed.overrides[fridayDate])
         val skippedPostponed = ScheduleResolver.skip(postponed, friday(22, 35))
-        assertEquals(setOf(fridayDate), skippedPostponed.skipped)
-        assertTrue(skippedPostponed.delayed.isEmpty())
-        assertTrue(skippedPostponed.paused.isEmpty())
+        assertEquals(mapOf(fridayDate to WindowOverride.Skipped), skippedPostponed.overrides)
 
         val paused = ScheduleResolver.postpone(night, friday(23, 30), 30)
-        assertTrue(fridayDate in paused.delayed)
-        assertTrue(fridayDate in paused.paused)
+        assertEquals(WindowOverride.Delayed(60, paused = true), paused.overrides[fridayDate])
         val skippedPaused = ScheduleResolver.skip(paused, friday(23, 35))
-        assertEquals(setOf(fridayDate), skippedPaused.skipped)
-        assertTrue(skippedPaused.delayed.isEmpty())
-        assertTrue(skippedPaused.paused.isEmpty())
+        assertEquals(mapOf(fridayDate to WindowOverride.Skipped), skippedPaused.overrides)
     }
 }

@@ -32,6 +32,7 @@ import io.github.probecat.airplanescheduler.core.ScheduleResolver
 import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import io.github.probecat.airplanescheduler.system.Access
 import io.github.probecat.airplanescheduler.system.AccessState
 import io.github.probecat.airplanescheduler.system.App
@@ -227,8 +228,26 @@ private fun settingsSection(settings: Settings) = Section(
     ),
 )
 
-private fun delays(schedule: Schedule) = schedule.delayed.toSortedMap().entries.joinToString(" ") { (date, minutes) ->
-    "$date+${minutes}min" + if (date in schedule.paused) " paused" else ""
+private fun overrideRows(overrides: Map<LocalDate, WindowOverride>): List<Pair<String, String>> = buildList {
+    val delayed = sortedMapOf<LocalDate, WindowOverride.Delayed>()
+    val skipped = sortedSetOf<LocalDate>()
+    val endedEarly = sortedSetOf<LocalDate>()
+    for ((date, override) in overrides) {
+        when (override) {
+            WindowOverride.Skipped -> skipped += date
+            is WindowOverride.EndedEarly -> endedEarly += date
+            is WindowOverride.Delayed -> delayed[date] = override
+        }
+    }
+    if (delayed.isNotEmpty()) {
+        add(
+            "Delayed" to delayed.entries.joinToString(" ") { (date, delay) ->
+                "$date+${delay.minutes}min" + if (delay.paused) " paused" else ""
+            },
+        )
+    }
+    if (skipped.isNotEmpty()) add("Skipped" to skipped.joinToString(" "))
+    if (endedEarly.isNotEmpty()) add("Ended early" to endedEarly.joinToString(" "))
 }
 
 private fun minutes(minutes: Int) = minutes.takeIf { it > 0 }?.let { "$it min" } ?: "OFF"
@@ -239,7 +258,6 @@ private fun scheduleSection(schedule: Schedule, zoned: ZonedDateTime): Section {
 }
 
 private fun scheduleRows(schedule: Schedule, now: ZonedDateTime): List<Pair<String, String>> = buildList {
-    fun dates(dates: Collection<LocalDate>) = dates.sorted().joinToString(" ")
     add("Enabled" to Events.yesNo(schedule.enabled))
     add("Window" to "${ScheduleTime.format(schedule.start)}–${ScheduleTime.format(schedule.end)}")
     add(
@@ -251,12 +269,7 @@ private fun scheduleRows(schedule: Schedule, now: ZonedDateTime): List<Pair<Stri
     add("Wi-Fi at start" to if (schedule.disableWifi) "OFF" else "UNCHANGED")
     add("Wi-Fi at end" to if (schedule.disableWifi && schedule.enableWifi) "ON" else "UNCHANGED")
     if (!schedule.enabled) return@buildList
-    if (schedule.delayed.isNotEmpty()) {
-        add("Delayed" to delays(schedule))
-    }
-    val skipped = schedule.skipped - schedule.endedEarly
-    if (skipped.isNotEmpty()) add("Skipped" to dates(skipped))
-    if (schedule.endedEarly.isNotEmpty()) add("Ended early" to dates(schedule.endedEarly))
+    addAll(overrideRows(schedule.overrides))
     add("Next start" to (ScheduleResolver.nextStart(schedule, now)?.let(moment::format) ?: "none"))
     add("Next end" to (ScheduleResolver.nextEnd(schedule, now)?.let(moment::format) ?: "none"))
 }

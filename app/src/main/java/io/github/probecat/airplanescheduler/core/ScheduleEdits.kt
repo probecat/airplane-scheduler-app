@@ -1,6 +1,7 @@
 package io.github.probecat.airplanescheduler.core
 
 import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.data.WindowOverride
 import java.time.LocalDateTime
 
 object ScheduleEdits {
@@ -24,7 +25,11 @@ object ScheduleEdits {
     private fun save(all: List<Schedule>, edited: Schedule, now: LocalDateTime): Result {
         val old = all.find { it.id == edited.id }
         val retimed = old != null && (old.start != edited.start || old.end != edited.end)
-        val kept = if (retimed) edited.copy(delayed = emptyMap(), paused = emptySet()) else edited
+        val kept = if (retimed) {
+            edited.copy(overrides = edited.overrides.filterValues { it !is WindowOverride.Delayed })
+        } else {
+            edited
+        }
         val schedule = ScheduleResolver.dated(kept, now)
         conflict(all, schedule, now)?.let { return Result.Overlaps(it) }
         return Result.Saved(if (old != null) all.map { if (it.id == schedule.id) schedule else it } else all + schedule)
