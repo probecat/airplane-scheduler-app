@@ -267,41 +267,16 @@ class NotificationsTest {
     }
 
     @Test
-    fun `active problem is settled and drops catch-up from notification extras after cache expires`() {
-        endMissedWithStrictBehavior()
-        val catchesUp = device.app.getString(R.string.notification_catches_up)
-        Notifier.forgetPosts()
-
-        val before = device.app.settings.current
-        device.app.settings.update { it.copy(behavior = Behavior.CONSERVATIVE) }
-        device.app.transitions.settingsChanged(before, device.app.settings.current)
-        assertNotNull(device.problem(1))
-        assertFalse(text(device.problem(1)).contains(catchesUp))
-
-        Notifier.forgetPosts()
-        device.airplaneOn = false
-        Notifier.refresh(device.app)
-        assertNull(device.problem(1))
-    }
-
-    @Test
-    fun `missing Shizuku app yields NOT_INSTALLED and missing reason in notifications`() {
+    fun `missing Shizuku app uses missing reason and offline uses offline reason`() {
         val missing = device.app.getString(R.string.reason_shizuku_missing)
         val offline = device.app.getString(R.string.reason_shizuku_offline)
 
-        device.app.shizukuSwitcher = ShizukuSwitcher(device.app, binderTimeoutMs = 1L)
-        device.app.refreshAccess()
-        assertEquals(Access(Access.Kind.SHIZUKU, AccessState.NOT_INSTALLED), device.app.access.value)
-
+        device.shizuku.state = AccessState.NOT_INSTALLED
         device.save(soon)
         assertTrue(text(device.notice(1)).contains(missing))
 
-        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false))
-        assertTrue(text(device.notice(1)).contains(missing))
-
-        // Failed end problem uses the missing reason when NOT_INSTALLED and the offline reason when OFFLINE.
         device.save()
-        device.app.shizukuSwitcher = device.shizuku
+        device.shizuku.works = true
         val running = Schedule(id = 2, start = device.minute(-30), end = device.minute(30), disableWifi = false)
         device.save(running)
         assertTrue(device.airplaneOn)

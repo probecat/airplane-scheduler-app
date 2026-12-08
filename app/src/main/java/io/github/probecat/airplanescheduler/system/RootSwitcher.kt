@@ -21,7 +21,6 @@ class RootSwitcher(
     private val changed: () -> Unit,
     @VisibleForTesting private val shell: List<String> = listOf("su", "-c"),
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    @VisibleForTesting private val promptTimeoutSeconds: Long = PROMPT_TIMEOUT_SECONDS,
 ) : Switcher {
     private val prefs = Prefs.device(context, listOf(GRANTED))
 
@@ -84,7 +83,7 @@ class RootSwitcher(
     private suspend fun readIfSucceeded(process: Process): List<String>? = coroutineScope {
         val lines = async(io) { readLines(process) }
         val succeeded = try {
-            process.waitFor(promptTimeoutSeconds, TimeUnit.SECONDS) && process.exitValue() == 0
+            process.waitFor(PROMPT_TIMEOUT_SECONDS, TimeUnit.SECONDS) && process.exitValue() == 0
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             false

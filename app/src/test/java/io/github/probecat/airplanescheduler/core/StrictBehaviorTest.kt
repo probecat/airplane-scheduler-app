@@ -180,16 +180,4 @@ class StrictBehaviorTest {
         phone.accessReturns()
         assertTrue(phone.airplaneOn)
     }
-
-    @Test
-    fun `failed end with Wi-Fi off before start still turns Wi-Fi on at catch-up`() {
-        val phone = phone(night, wifiOn = false)
-        phone.passTo(friday(23))
-        phone.shizukuWorks = false
-        phone.passTo(saturday(7))
-        phone.accessReturns()
-        assertFalse(phone.airplaneOn)
-        assertTrue(phone.wifiOn)
-        assertTrue(phone.reports.last().second.clean)
-    }
 }

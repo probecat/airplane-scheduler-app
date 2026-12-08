@@ -108,13 +108,12 @@ internal fun cardBadge(
     now: LocalDateTime,
     access: Access,
     format: Format,
-    zone: ZoneId = ZoneId.systemDefault(),
 ): CardBadge? = when (status) {
     null -> null
     is ScheduleStatus.Running -> if (status.missed) {
         missedBadge(access, format)
     } else {
-        minutesUntil(now, status.end, zone)?.let { minutes ->
+        minutesUntil(now, status.end)?.let { minutes ->
             val duration = format.duration(minutes)
             CardBadge(
                 text = format.string(R.string.card_ends_in, duration),
@@ -157,7 +156,8 @@ private fun missedLabel(access: Access): Int = when (access.state) {
 
 // Whole minutes from the start of the current minute, so a window that starts or ends on the minute shows
 // its full length.
-internal fun minutesUntil(now: LocalDateTime, target: LocalDateTime, zone: ZoneId = ZoneId.systemDefault()): Int? {
+internal fun minutesUntil(now: LocalDateTime, target: LocalDateTime): Int? {
+    val zone = ZoneId.systemDefault()
     val minute = now.truncatedTo(ChronoUnit.MINUTES).atZone(zone)
     val at = ScheduleTime.at(target, zone).takeIf { it.isAfter(minute) } ?: return null
     return Duration.between(minute, at).toMinutes().toInt()

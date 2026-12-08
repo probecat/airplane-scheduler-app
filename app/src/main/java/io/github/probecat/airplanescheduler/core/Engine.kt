@@ -39,7 +39,6 @@ object Engine {
         // The user switched airplane mode.
         data object Touched : Event
 
-        // The user tapped Retry on a failed or missed end notification.
         data class Retry(val scheduleId: Long, val changes: Changes) : Event
     }
 

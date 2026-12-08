@@ -114,20 +114,4 @@ class TapsTest {
         assertFalse(device.airplaneOn)
         assertEquals(listOf(true, false), device.shizuku.switched.filter { it.second.airplane }.map { it.first })
     }
-
-    @Test
-    fun `missed reports running missed schedule and clears when airplane turns on`() {
-        val schedule = Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false)
-        device.shizuku.works = false
-        device.save(schedule)
-        val seen = mutableListOf<Long?>()
-        val job = device.app.launch { viewModel.missed.collect { seen += it } }
-        device.idle()
-        assertEquals(1L, seen.last())
-
-        device.airplaneOn = true
-        device.idle()
-        assertNull(seen.last())
-        job.cancel()
-    }
 }

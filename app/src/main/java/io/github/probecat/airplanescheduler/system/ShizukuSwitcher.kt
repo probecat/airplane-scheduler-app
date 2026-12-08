@@ -20,7 +20,6 @@ import rikka.shizuku.Shizuku
 class ShizukuSwitcher(
     private val context: Context,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    @VisibleForTesting private val binderTimeoutMs: Long = BINDER_TIMEOUT_MS,
     @VisibleForTesting private val pingBinder: () -> Boolean = Shizuku::pingBinder,
     @VisibleForTesting private val addBinderListener: (Shizuku.OnBinderReceivedListener) -> Unit =
         Shizuku::addBinderReceivedListenerSticky,
@@ -49,7 +48,7 @@ class ShizukuSwitcher(
     private suspend fun waitForBinder(): Boolean {
         var listener: Shizuku.OnBinderReceivedListener? = null
         return try {
-            withTimeoutOrNull(binderTimeoutMs) {
+            withTimeoutOrNull(BINDER_TIMEOUT_MS) {
                 suspendCancellableCoroutine { continuation ->
                     val callback = Shizuku.OnBinderReceivedListener {
                         if (continuation.isActive) continuation.resume(Unit)

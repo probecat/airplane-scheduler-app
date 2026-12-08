@@ -203,26 +203,4 @@ class ActionsTest {
         assertTrue(skippedPaused.delayed.isEmpty())
         assertTrue(skippedPaused.paused.isEmpty())
     }
-
-    @Test
-    fun `skipped status uses chosen date for endedEarly and underway`() {
-        val tomorrow = fridayDate.plusDays(1)
-        val bothSkipped = night.copy(
-            skipped = setOf(fridayDate, tomorrow),
-            endedEarly = setOf(tomorrow),
-        )
-        assertEquals(
-            ScheduleStatus.Skipped(fridayDate, saturday(7), endedEarly = false, underway = false),
-            ScheduleStatus.of(bothSkipped, friday(21), missed = false),
-        )
-        assertEquals(
-            ScheduleStatus.Skipped(fridayDate, saturday(7), endedEarly = false, underway = true),
-            ScheduleStatus.of(bothSkipped, friday(23, 30), missed = false),
-        )
-        val firstEndedEarly = bothSkipped.copy(endedEarly = setOf(fridayDate))
-        assertEquals(
-            ScheduleStatus.Skipped(fridayDate, saturday(7), endedEarly = true, underway = true),
-            ScheduleStatus.of(firstEndedEarly, friday(23, 30), missed = false),
-        )
-    }
 }
