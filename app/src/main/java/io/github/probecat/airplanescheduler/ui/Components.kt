@@ -137,17 +137,32 @@ fun SettingRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    if (trailing == null) {
+        SettingItem(
+            icon,
+            title,
+            text,
+            enabled,
+            tint,
+            trailing = null,
+            below = null,
+            onClick = onClick,
+            modifier = modifier,
+        )
+        return
+    }
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.bodyLarge
+    val longestWord = remember(measurer, title, style) {
+        title.split(' ').maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0
+    }
     SubcomposeLayout(modifier) { constraints ->
-        val actionWidth = trailing?.let { action ->
-            subcompose("action", action).maxOfOrNull { it.maxIntrinsicWidth(constraints.maxHeight) }
-        } ?: 0
+        val actionWidth = subcompose("action", trailing).maxOfOrNull { it.maxIntrinsicWidth(constraints.maxHeight) }
+            ?: 0
         val fixed = (ROW_PADDING * 2 + ITEM_PADDING * 2 + (if (icon != null) ICON_SPACE else 0.dp) + ITEM_PADDING)
             .roundToPx()
         val room = constraints.maxWidth - fixed - actionWidth
-        val word = title.split(' ').maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0
-        val below = trailing != null && room < word
+        val below = room < longestWord
         val row = subcompose("row") {
             SettingItem(
                 icon,
@@ -174,6 +189,7 @@ private fun SettingItem(
     trailing: (@Composable () -> Unit)?,
     below: (@Composable () -> Unit)?,
     onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     ListItem(
@@ -207,7 +223,7 @@ private fun SettingItem(
             )
             else -> ListItemDefaults.colors(containerColor = Color.Transparent)
         },
-        modifier = Modifier
+        modifier = modifier
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = ROW_PADDING),
     ) {
