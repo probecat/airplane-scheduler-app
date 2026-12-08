@@ -9,6 +9,7 @@ import io.github.probecat.airplanescheduler.R
 import io.github.probecat.airplanescheduler.core.Boundary.Started
 import io.github.probecat.airplanescheduler.core.ConnectivityPlan.Changes
 import io.github.probecat.airplanescheduler.core.Engine
+import io.github.probecat.airplanescheduler.core.Notice.Phase
 import io.github.probecat.airplanescheduler.data.Behavior
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.WindowOverride
@@ -289,6 +290,68 @@ class NotificationsTest {
         device.shizuku.state = AccessState.OFFLINE
         device.tap(device.problem(2), Notifier.RETRY)
         assertTrue(text(device.problem(2)).contains(offline))
+    }
+
+    @Test
+    fun `notice dismissal keys match the frozen v4_1 format`() {
+        val date = LocalDate.of(2026, 10, 9)
+        val cases = listOf(
+            Notifier.NotificationSpec.Notice(
+                "schedules_v2",
+                "Evening",
+                "Starts at 23:00",
+                date,
+                listOf(
+                    Notifier.Action(Notifier.POSTPONE, "Postpone 30\u00A0min"),
+                    Notifier.Action(Notifier.SKIP, "Skip"),
+                ),
+                Phase.UPCOMING,
+                minutes = 30,
+            ) to "Content(kind=NOTICE, channel=schedules_v2, subject=Evening, text=Starts at 23:00, " +
+                "date=2026-10-09, actions=[Action(action=io.github.probecat.airplanescheduler.POSTPONE, " +
+                "label=Postpone 30\u00A0min), Action(action=io.github.probecat.airplanescheduler.SKIP, label=Skip)], " +
+                "until=null, minutes=30, changes=Changes(airplane=false, wifi=false), plain=null)",
+            Notifier.NotificationSpec.Notice(
+                "problems",
+                "Night",
+                "Schedule missed the start because Shizuku access isn't allowed.",
+                date,
+                listOf(Notifier.Action(Notifier.SKIP, "Skip")),
+                Phase.MISSED,
+            ) to "Content(kind=NOTICE, channel=problems, subject=Night, " +
+                "text=Schedule missed the start because Shizuku access isn't allowed., date=2026-10-09, " +
+                "actions=[Action(action=io.github.probecat.airplanescheduler.SKIP, label=Skip)], " +
+                "until=null, minutes=0, changes=Changes(airplane=false, wifi=false), plain=null)",
+            Notifier.NotificationSpec.Notice(
+                "schedules_v2",
+                "Nap",
+                "Resumes at 22:45",
+                date,
+                listOf(Notifier.Action(Notifier.UNDO, "Resume now"), Notifier.Action(Notifier.END, "End")),
+                Phase.PAUSED,
+            ) to "Content(kind=NOTICE, channel=schedules_v2, subject=Nap, text=Resumes at 22:45, date=2026-10-09, " +
+                "actions=[Action(action=io.github.probecat.airplanescheduler.UNDO, label=Resume now), " +
+                "Action(action=io.github.probecat.airplanescheduler.END, label=End)], " +
+                "until=null, minutes=0, changes=Changes(airplane=false, wifi=false), plain=null)",
+            Notifier.NotificationSpec.Notice(
+                "schedules_v2",
+                "Sleep",
+                "Ends at 06:00",
+                date,
+                listOf(
+                    Notifier.Action(Notifier.POSTPONE, "Pause for 30\u00A0min"),
+                    Notifier.Action(Notifier.END, "End"),
+                ),
+                Phase.ACTIVE,
+                minutes = 30,
+            ) to "Content(kind=NOTICE, channel=schedules_v2, subject=Sleep, text=Ends at 06:00, date=2026-10-09, " +
+                "actions=[Action(action=io.github.probecat.airplanescheduler.POSTPONE, label=Pause for 30\u00A0min), " +
+                "Action(action=io.github.probecat.airplanescheduler.END, label=End)], " +
+                "until=null, minutes=30, changes=Changes(airplane=false, wifi=false), plain=null)",
+        )
+        for ((spec, expected) in cases) {
+            assertEquals(expected, spec.dismissalKey())
+        }
     }
 
     private fun text(notification: Notification?) =
