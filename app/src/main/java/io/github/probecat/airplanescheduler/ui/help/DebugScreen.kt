@@ -33,10 +33,10 @@ import io.github.probecat.airplanescheduler.core.ScheduleTime
 import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.system.Access
+import io.github.probecat.airplanescheduler.system.AccessState
 import io.github.probecat.airplanescheduler.system.App
 import io.github.probecat.airplanescheduler.system.Events
 import io.github.probecat.airplanescheduler.system.RadioState
-import io.github.probecat.airplanescheduler.system.ShizukuStatus
 import io.github.probecat.airplanescheduler.system.exactAlarmsAllowed
 import io.github.probecat.airplanescheduler.system.exactAlarmsDeniable
 import io.github.probecat.airplanescheduler.system.notificationsAllowed
@@ -160,7 +160,7 @@ private fun accessSection(context: Context, settings: Settings, access: Access, 
         listOfNotNull(
             "Method" to settings.backend.name,
             "Access" to Events.access(access),
-            ("Shizuku app" to if (ShizukuStatus.launchIntent(context) != null) "INSTALLED" else "NOT_INSTALLED")
+            ("Shizuku app" to if (access.state == AccessState.NOT_INSTALLED) "NOT_INSTALLED" else "INSTALLED")
                 .takeIf { access.kind == Access.Kind.SHIZUKU },
             "Switching" to Events.yesNo(switching),
             "Airplane mode" to Events.onOff(airplane),

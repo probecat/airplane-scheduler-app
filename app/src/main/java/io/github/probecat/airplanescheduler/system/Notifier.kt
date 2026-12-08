@@ -430,13 +430,8 @@ object Notifier {
         val access = app.switcher.access()
         return when (access.state) {
             AccessState.READY -> null
-            AccessState.OFFLINE -> app.getString(
-                if (access.kind == Access.Kind.SHIZUKU && ShizukuStatus.launchIntent(app) == null) {
-                    R.string.reason_shizuku_missing
-                } else {
-                    R.string.reason_shizuku_offline
-                },
-            )
+            AccessState.NOT_INSTALLED -> app.getString(R.string.reason_shizuku_missing)
+            AccessState.OFFLINE -> app.getString(R.string.reason_shizuku_offline)
             AccessState.PERMISSION_NEEDED -> app.getString(
                 when (access.kind) {
                     Access.Kind.SHIZUKU -> R.string.reason_shizuku_permission

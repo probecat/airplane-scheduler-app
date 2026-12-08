@@ -30,8 +30,7 @@ class ShizukuSwitcher(
 ) : Switcher {
     private var timedOutAt = Long.MIN_VALUE / 2
 
-    override fun access() =
-        Access(if (ShizukuStatus.sui) Access.Kind.SUI else Access.Kind.SHIZUKU, ShizukuStatus.current())
+    override fun access(): Access = ShizukuStatus.access(context)
 
     override suspend fun request(): Boolean = ShizukuStatus.request()
 

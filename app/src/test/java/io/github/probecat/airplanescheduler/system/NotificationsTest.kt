@@ -284,6 +284,37 @@ class NotificationsTest {
         assertNull(device.problem(1))
     }
 
+    @Test
+    fun `missing Shizuku app yields NOT_INSTALLED and missing reason in notifications`() {
+        val missing = device.app.getString(R.string.reason_shizuku_missing)
+        val offline = device.app.getString(R.string.reason_shizuku_offline)
+
+        device.app.shizukuSwitcher = ShizukuSwitcher(device.app, binderTimeoutMs = 1L)
+        device.app.refreshAccess()
+        assertEquals(Access(Access.Kind.SHIZUKU, AccessState.NOT_INSTALLED), device.app.access.value)
+
+        device.save(soon)
+        assertTrue(text(device.notice(1)).contains(missing))
+
+        device.save(Schedule(id = 1, start = device.minute(-30), end = device.minute(60), disableWifi = false))
+        assertTrue(text(device.notice(1)).contains(missing))
+
+        // Failed end problem uses the missing reason when NOT_INSTALLED and the offline reason when OFFLINE.
+        device.save()
+        device.app.shizukuSwitcher = device.shizuku
+        val running = Schedule(id = 2, start = device.minute(-30), end = device.minute(30), disableWifi = false)
+        device.save(running)
+        assertTrue(device.airplaneOn)
+
+        device.shizuku.state = AccessState.NOT_INSTALLED
+        device.save(running.copy(end = device.minute(0)))
+        assertTrue(text(device.problem(2)).contains(missing))
+
+        device.shizuku.state = AccessState.OFFLINE
+        device.tap(device.problem(2), Notifier.RETRY)
+        assertTrue(text(device.problem(2)).contains(offline))
+    }
+
     private fun text(notification: Notification?) =
         notification?.extras?.getCharSequence(Notification.EXTRA_TEXT).toString()
 }

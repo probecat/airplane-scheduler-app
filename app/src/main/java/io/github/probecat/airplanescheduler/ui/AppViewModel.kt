@@ -72,6 +72,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // Notices tell whether Shizuku is ready. A new process learns this only after a short time.
     fun refresh() {
+        app.refreshAccess()
         viewModelScope.launch {
             app.switcher.connect(tap = true)
             app.refreshAccess()

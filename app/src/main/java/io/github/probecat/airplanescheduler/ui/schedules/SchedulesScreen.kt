@@ -115,7 +115,6 @@ import io.github.probecat.airplanescheduler.data.Schedule
 import io.github.probecat.airplanescheduler.data.Settings
 import io.github.probecat.airplanescheduler.system.Access
 import io.github.probecat.airplanescheduler.system.AccessState
-import io.github.probecat.airplanescheduler.system.ShizukuStatus
 import io.github.probecat.airplanescheduler.system.batteryOptimizationOff
 import io.github.probecat.airplanescheduler.system.exactAlarmSettings
 import io.github.probecat.airplanescheduler.system.exactAlarmsAllowed
@@ -288,7 +287,6 @@ private fun SchedulesList(
                     NoticeStrips(
                         strips,
                         access,
-                        phone.shizukuInstalled,
                         onAccess = onAccess,
                         onHideReady = onHideReady,
                         lane,
@@ -307,7 +305,6 @@ private fun SchedulesList(
                     isMissed = isActive && schedule.id == missed,
                     now = now,
                     access = access,
-                    shizukuInstalled = phone.shizukuInstalled,
                     postponeMinutes = settings.postponeMinutes,
                     format = format,
                     actions = actions,
@@ -443,12 +440,11 @@ private class ScheduleActions(
 }
 
 // What the phone allows, read again whenever the app comes back.
-private data class PhoneState(val exactAlarms: Boolean, val batteryOff: Boolean, val shizukuInstalled: Boolean) {
+private data class PhoneState(val exactAlarms: Boolean, val batteryOff: Boolean) {
     companion object {
         fun of(context: Context) = PhoneState(
             exactAlarms = exactAlarmsAllowed(context),
             batteryOff = batteryOptimizationOff(context),
-            shizukuInstalled = ShizukuStatus.launchIntent(context) != null,
         )
     }
 }
@@ -514,7 +510,6 @@ private class Strips(val alarms: Boolean, val battery: Boolean, val status: Bool
 private fun NoticeStrips(
     strips: Strips,
     access: Access,
-    shizukuInstalled: Boolean,
     onAccess: () -> Unit,
     onHideReady: () -> Unit,
     lane: Dp,
@@ -533,7 +528,7 @@ private fun NoticeStrips(
         }
         if (strips.status && !access.ready) {
             Strip(
-                label = stringResource(statusStrip(access, shizukuInstalled)),
+                label = stringResource(statusStrip(access)),
                 icon = access.state.icon,
                 tone = Tone.ERROR,
                 lane = lane,
@@ -551,7 +546,7 @@ private fun NoticeStrips(
         }
         if (strips.status && access.ready) {
             Strip(
-                label = stringResource(statusStrip(access, shizukuInstalled)),
+                label = stringResource(statusStrip(access)),
                 icon = access.state.icon,
                 tone = Tone.SUCCESS,
                 lane = lane,
@@ -568,7 +563,6 @@ private fun ScheduleItem(
     isMissed: Boolean,
     now: LocalDateTime,
     access: Access,
-    shizukuInstalled: Boolean,
     postponeMinutes: Int,
     format: Format,
     actions: ScheduleActions,
@@ -584,7 +578,6 @@ private fun ScheduleItem(
             schedule = schedule,
             endsIn = if (isActive) minutesLeft(schedule, now) else null,
             missed = access.takeIf { isMissed },
-            shizukuInstalled = shizukuInstalled,
             note = status?.takeIf { action?.undoes == true }?.let { note(it, schedule, now, format) },
             action = action,
             today = now.toLocalDate(),
@@ -635,21 +628,14 @@ private fun PostponeChoice(
     )
 }
 
-// Sui users have no Shizuku app, so its absence says nothing about them.
-private fun shizukuMissing(access: Access, shizukuInstalled: Boolean) =
-    access.kind == Access.Kind.SHIZUKU && !shizukuInstalled
-
-private fun statusStrip(access: Access, shizukuInstalled: Boolean): Int = when (access.state) {
+private fun statusStrip(access: Access): Int = when (access.state) {
     AccessState.READY -> when (access.kind) {
         Access.Kind.SHIZUKU -> R.string.strip_shizuku_ready
         Access.Kind.SUI -> R.string.strip_sui_ready
         Access.Kind.ROOT -> R.string.strip_root_ready
     }
-    AccessState.OFFLINE -> if (shizukuMissing(access, shizukuInstalled)) {
-        R.string.strip_shizuku_missing
-    } else {
-        R.string.strip_shizuku_offline
-    }
+    AccessState.NOT_INSTALLED -> R.string.strip_shizuku_missing
+    AccessState.OFFLINE -> R.string.strip_shizuku_offline
     AccessState.PERMISSION_NEEDED -> when (access.kind) {
         Access.Kind.SHIZUKU -> R.string.strip_shizuku_permission
         Access.Kind.SUI -> R.string.strip_sui_permission
@@ -784,7 +770,6 @@ private fun ScheduleCard(
     endsIn: Int?,
     // Why airplane mode is off while it is active.
     missed: Access?,
-    shizukuInstalled: Boolean,
     // Why the next window will not run as planned.
     note: Pair<String, Int>?,
     action: CardAction?,
@@ -831,7 +816,7 @@ private fun ScheduleCard(
                     ) {
                         DaysAndName(format.repeats(schedule, today), schedule.name)
                         when {
-                            missed != null -> Missed(missed, shizukuInstalled)
+                            missed != null -> Missed(missed)
                             endsIn != null -> EndsIn(format.duration(endsIn))
                             note != null -> Status(note.first, note.second)
                         }
@@ -934,14 +919,11 @@ private fun EndsIn(duration: String) = Status(
 )
 
 @Composable
-private fun Missed(access: Access, shizukuInstalled: Boolean) {
+private fun Missed(access: Access) {
     val text = when (access.state) {
         AccessState.READY -> R.string.card_missed
-        AccessState.OFFLINE -> if (shizukuMissing(access, shizukuInstalled)) {
-            R.string.card_missed_missing
-        } else {
-            R.string.card_missed_offline
-        }
+        AccessState.NOT_INSTALLED -> R.string.card_missed_missing
+        AccessState.OFFLINE -> R.string.card_missed_offline
         AccessState.PERMISSION_NEEDED -> when (access.kind) {
             Access.Kind.SHIZUKU -> R.string.card_missed_permission
             Access.Kind.SUI -> R.string.card_missed_permission_sui
