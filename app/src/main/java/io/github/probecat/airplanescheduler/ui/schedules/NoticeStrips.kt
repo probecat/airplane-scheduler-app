@@ -179,7 +179,7 @@ private fun Strip(
             Spacer(Modifier.width(12.dp))
             Text(
                 label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f).padding(vertical = 12.dp),
             )
             if (onClick != null) {
