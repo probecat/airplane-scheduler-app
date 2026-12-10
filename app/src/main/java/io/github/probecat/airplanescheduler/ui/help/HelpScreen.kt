@@ -52,6 +52,7 @@ private fun topic(@StringRes question: Int, @StringRes answer: Int, vararg args:
 @Composable
 private fun schedules(format: Format) = listOf(
     topic(R.string.help_start_end_q, R.string.help_start_end_a),
+    topic(R.string.help_behavior_q, R.string.help_behavior_a),
     topic(R.string.help_wifi_q, R.string.help_wifi_a),
     topic(R.string.help_overnight_q, R.string.help_overnight_a, format.time(23 * 60), format.time(7 * 60)),
     topic(R.string.help_once_q, R.string.help_once_a),
@@ -59,7 +60,6 @@ private fun schedules(format: Format) = listOf(
     topic(R.string.help_pause_q, R.string.help_pause_a),
     topic(R.string.help_change_active_q, R.string.help_change_active_a),
     topic(R.string.help_overlap_q, R.string.help_overlap_a),
-    topic(R.string.help_behavior_q, R.string.help_behavior_a),
 )
 
 @Composable
