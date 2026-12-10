@@ -6,6 +6,8 @@
 
 Automatically switch airplane mode on a schedule.
 
+Save battery overnight, reduce cell phone tracking, or unplug for sleep and focus without toggling airplane mode by hand.
+
 <!-- Badge sourced from https://f-droid.org/badge/get-it-on.png -->
 <!-- Badge sourced from https://github.com/Kunzisoft/Github-badge -->
 <a href="https://f-droid.org/packages/io.github.probecat.airplanescheduler/"><img src=".github/assets/get-it-on-fdroid.png" alt="Get it on F-Droid" height="80"></a>&nbsp;&nbsp;<a href="https://github.com/probecat/airplane-scheduler-app/releases/latest"><img src=".github/assets/get-it-on-github.png" alt="Get it on GitHub" height="80"></a>
@@ -14,13 +16,12 @@ F-Droid may lag behind new releases. See [Releases][release-url] for the latest 
 
 ## Features
 
-- **Flexible schedules.** Run once or repeat on the days you choose.
-- **Overnight schedules.** A schedule can continue into the next day.
-- **Full control.** Skip, postpone, pause or end a schedule at any time.
-- **Wi-Fi control.** Turn off Wi-Fi when a schedule starts, and turn it back on when it ends.
-- **Safe by default.** Ending a schedule only reverts changes the app made.
-- **Notifications.** Quiet notifications before, during and after a schedule.
-- **No internet access, ads or tracking ever.**
+- **Flexible schedules.** Run once, repeat on chosen days, or span overnight.
+- **Quick controls.** Skip, postpone, pause, or end a schedule early at any time.
+- **Wi-Fi options.** Optionally turn Wi-Fi off at start and back on at end.
+- **Safe by default.** Only reverts changes the app made.
+- **Quiet notifications.** Subtle status notices that don't distract.
+- **Private and offline.** No internet access, no ads, and no tracking. Ever.
 
 ## Screenshots
 
@@ -34,7 +35,7 @@ F-Droid may lag behind new releases. See [Releases][release-url] for the latest 
 
 - Android 9 or later.
 - **Non-root:** [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) (recommended) or [Shizuku](https://github.com/RikkaApps/Shizuku).
-- **Root:** [Magisk](https://github.com/topjohnwu/Magisk) or another root access manager, [Sui](https://github.com/RikkaApps/Sui), or Shizuku/Shizuku-Next as root.
+- **Root:** [Magisk](https://github.com/topjohnwu/Magisk) or another root manager, [Sui](https://github.com/RikkaApps/Sui), or Shizuku/Shizuku-Next as root.
 
 ## Building
 
