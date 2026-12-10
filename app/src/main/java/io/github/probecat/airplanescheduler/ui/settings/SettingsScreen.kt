@@ -139,16 +139,16 @@ private fun SchedulesSection(
 ) = Column(modifier) {
     SectionHeader(stringResource(R.string.settings_schedules))
     SettingRow(
-        icon = R.drawable.ic_alarm,
-        title = stringResource(R.string.settings_alerts),
-        text = minutesLabel(settings.alertMinutes, format),
-        onClick = onAlerts,
-    )
-    SettingRow(
         icon = R.drawable.ic_snooze,
         title = stringResource(R.string.settings_postpone),
         text = minutesLabel(settings.postponeMinutes, format),
         onClick = onPostpone,
+    )
+    SettingRow(
+        icon = R.drawable.ic_alarm,
+        title = stringResource(R.string.settings_alerts),
+        text = minutesLabel(settings.alertMinutes, format),
+        onClick = onAlerts,
     )
     SettingRow(
         icon = R.drawable.ic_asterisk,
