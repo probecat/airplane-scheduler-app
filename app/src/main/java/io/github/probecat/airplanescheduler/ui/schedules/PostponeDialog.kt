@@ -78,12 +78,7 @@ private fun PostponeDialog(
     onDismiss: () -> Unit,
 ) {
     val next = if (schedule.once) null else ScheduleResolver.nextWindow(ScheduleResolver.skip(schedule, now), now)
-    val resumes = next?.let {
-        stringResource(
-            if (ending) R.string.postpone_starts else R.string.postpone_skip_starts,
-            format.upcomingDay(it.toLocalDate(), now.toLocalDate()),
-        )
-    }
+    val resumes = next?.let { format.skippedUntil(it, now) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(format.title(schedule)) },

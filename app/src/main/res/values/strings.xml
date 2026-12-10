@@ -33,7 +33,7 @@
     <string name="status_not_installed">Not installed</string>
     <string name="status_not_running">Not running</string>
     <string name="starts_at">Starts at %1$s</string>
-    <string name="schedules_overlap">Overlapping schedule can\'t be turned on</string>
+    <string name="schedules_overlap">Cannot turn on overlapping schedule</string>
     <string name="schedules_overlaps_other">Overlaps another schedule</string>
     <!-- In the schedule sheet, as in "Cannot overlap another schedule: “Sleep”". -->
     <string name="sheet_overlaps">Cannot overlap another schedule: %1$s</string>
@@ -76,8 +76,8 @@
 
     <string name="schedules_add">Add schedule</string>
     <string name="schedules_empty">No schedules yet</string>
-    <string name="schedules_on_for">Schedule ends %1$s from now</string>
-    <string name="schedules_set_for">Schedule starts %1$s from now</string>
+    <string name="schedules_on_for">Schedule ends in %1$s</string>
+    <string name="schedules_set_for">Schedule starts in %1$s</string>
     <string name="schedules_skipped">Schedule skipped</string>
     <string name="schedules_ended_early">Schedule ended early</string>
     <string name="schedules_postponed">Schedule postponed</string>
@@ -92,19 +92,19 @@
         <item>Insanity is doing the same thing over and over and expecting different results.</item>
     </string-array>
     <string name="schedules_long_press_hint">OK, you clearly want something. Swipe card to delete.</string>
-    <string name="strip_alarms">Alarms aren\'t allowed</string>
+    <string name="strip_alarms">Alarms are not allowed</string>
     <string name="strip_battery">Battery optimization is on</string>
     <string name="strip_shizuku_ready">Shizuku is active</string>
-    <string name="strip_shizuku_offline">Shizuku isn\'t running</string>
-    <string name="strip_shizuku_missing">Shizuku isn\'t installed</string>
-    <string name="strip_shizuku_permission">Shizuku access isn\'t allowed</string>
+    <string name="strip_shizuku_offline">Shizuku is not running</string>
+    <string name="strip_shizuku_missing">Shizuku is not installed</string>
+    <string name="strip_shizuku_permission">Shizuku access is not allowed</string>
     <string name="strip_sui_ready">Sui is active</string>
-    <string name="strip_sui_permission">Sui access isn\'t allowed</string>
+    <string name="strip_sui_permission">Sui access is not allowed</string>
     <string name="strip_root_ready">Root access is allowed</string>
-    <string name="strip_root_permission">Root access isn\'t allowed</string>
+    <string name="strip_root_permission">Root access is not allowed</string>
     <string name="card_ends_in">Ends in %1$s</string>
     <string name="card_ends_in_description">Active now, ends in %1$s</string>
-    <string name="card_missed">Missed the start</string>
+    <string name="card_missed">Missed start</string>
     <string name="card_missed_offline">Missed (Shizuku not running)</string>
     <string name="card_missed_missing">Missed (Shizuku not installed)</string>
     <string name="card_missed_permission">Missed (no Shizuku access)</string>
@@ -112,23 +112,21 @@
     <string name="card_missed_permission_root">Missed (no root access)</string>
     <string name="card_missed_description">Active now. %1$s</string>
     <string name="postpone_resumes_at">Resumes at %1$s</string>
-    <string name="postpone_starts">Starts again %1$s</string>
-    <string name="postpone_skip_starts">Starts %1$s</string>
 
     <string name="sheet_starts">Starts</string>
     <string name="sheet_ends">Ends</string>
     <string name="sheet_start_time">Start time</string>
     <string name="sheet_end_time">End time</string>
     <string name="sheet_discard_title">Discard changes?</string>
-    <string name="sheet_discard_text">Your changes won\'t be saved.</string>
+    <string name="sheet_discard_text">Your changes will not be saved.</string>
     <string name="delete_title">Delete schedule?</string>
-    <string name="delete_text">This can\'t be undone.</string>
-    <string name="sheet_same_times">Start and end can\'t be the same time</string>
+    <string name="delete_text">This cannot be undone.</string>
+    <string name="sheet_same_times">Start and end times cannot be the same</string>
     <!-- %1$s is a length, as in "Duration: 8 h". -->
     <string name="sheet_lasts">Duration: %1$s</string>
     <string name="sheet_repeats">Repeats</string>
     <string name="sheet_day_repeats">Repeats</string>
-    <string name="sheet_day_doesnt_repeat">Doesn\'t repeat</string>
+    <string name="sheet_day_doesnt_repeat">Does not repeat</string>
     <string name="sheet_wifi_off">Wi-Fi off at start</string>
     <string name="sheet_wifi_on">Wi-Fi on at end</string>
     <string name="sheet_name">Schedule name</string>
@@ -164,7 +162,7 @@
     <string name="settings_source">Source code</string>
     <string name="settings_reset">Reset preferences</string>
     <string name="settings_reset_title">Reset preferences?</string>
-    <string name="settings_reset_text">Your schedules and their settings are kept.</string>
+    <string name="settings_reset_text">Your schedules will be kept.</string>
 
     <string name="help_setup">Shizuku status</string>
     <string name="help_setup_sui">Sui status</string>
@@ -183,41 +181,41 @@
     <string name="help_expanded">Expanded</string>
     <string name="help_collapsed">Collapsed</string>
 
-    <string name="help_start_end_q">How do schedules work from start to end?</string>
-    <string name="help_start_end_a">Airplane mode is turned on when the schedule starts and off when it ends. With Conservative behavior, the app only reverts changes it made. For example, if airplane mode was already on, it will stay on. If you turn it off while a schedule is running, it will stay off.</string>
+    <string name="help_start_end_q">How do schedules work?</string>
+    <string name="help_start_end_a">Airplane mode turns on when a schedule starts and off when it ends. With Conservative behavior, the app only reverts changes it made: if airplane mode was already on, it stays on; if you turn it off during the schedule, it stays off.</string>
     <string name="help_wifi_q">What do the Wi-Fi options do?</string>
-    <string name="help_wifi_a">“Wi-Fi off at start” disables Wi-Fi before turning on airplane mode. “Wi-Fi on at end” enables Wi-Fi again. With Conservative behavior, only if the app turned it off.</string>
+    <string name="help_wifi_a">“Wi-Fi off at start” turns Wi-Fi off before airplane mode starts. “Wi-Fi on at end” turns Wi-Fi back on when the schedule ends (with Conservative behavior, only if the app turned it off).</string>
     <string name="help_overnight_q">Which day does an overnight schedule belong to?</string>
     <!-- %1$s is 11 PM and %2$s is 7 AM. -->
-    <string name="help_overnight_a">The day the schedule starts. For example, a Friday schedule running from %1$s to %2$s ends on Saturday morning.</string>
+    <string name="help_overnight_a">The day it starts. For example, a Friday schedule from %1$s to %2$s ends Saturday morning.</string>
     <string name="help_once_q">Can a schedule run just once?</string>
-    <string name="help_once_a">Yes. With no days selected, the schedule runs once at its next start time, then turns itself off. When turned on between its start and end times, it starts immediately.</string>
+    <string name="help_once_a">Yes. Leave all days unselected to run a schedule once at its next start time, then turn off automatically. If enabled during its time window, it starts immediately.</string>
     <string name="help_skip_q">Can a schedule be skipped or postponed?</string>
     <string name="help_skip_a">Yes, during the hour before it starts. A postponed schedule still ends at its original time.</string>
     <string name="help_pause_q">How does pausing a schedule work?</string>
-    <string name="help_pause_a">Pausing a running schedule turns airplane mode off for the time set in “Postpone &amp; pause” in Settings. A running schedule can also be ended early.</string>
+    <string name="help_pause_a">Pausing turns airplane mode off for the duration set under “Postpone &amp; pause” in Settings. You can also end a running schedule early.</string>
     <string name="help_change_active_q">Do changes take effect immediately?</string>
-    <string name="help_change_active_a">Yes. Turning off or deleting an active schedule ends it just like a normal schedule ending. Enabling or adding a schedule that covers the current time starts it immediately. Changing a schedule\'s time also starts or ends it as needed to match the updated schedule.</string>
+    <string name="help_change_active_a">Yes. Turning off or deleting an active schedule ends it normally. Adding or enabling a schedule that covers the current time starts it immediately. Editing times starts or ends the schedule to match.</string>
     <string name="help_behavior_q">What is the difference between Conservative and Strict?</string>
-    <string name="help_behavior_a">Choose either in “Behavior” in Settings. Conservative is the default: the app only reverts changes it made, and missed schedule changes are not retried. With Strict, the app always matches the schedule\'s end state, such as airplane mode off and Wi-Fi on, even if you changed them yourself. Missed starts and ends are caught up once possible. Switching to Strict doesn\'t catch up what was already missed, and switching back to Conservative cancels pending catch-ups.</string>
+    <string name="help_behavior_a">Conservative (default) only reverts changes the app made and does not retry missed switches. Strict always applies the end state, even after manual changes, and catches up on missed switches when possible. Switching to Strict does not catch up earlier misses; switching back to Conservative cancels pending catch-ups.</string>
     <string name="help_overlap_q">Can schedules overlap?</string>
-    <string name="help_overlap_a">No. Only one schedule can control airplane mode at a time. Back-to-back schedules are treated as one continuous schedule, so airplane mode stays on between them. Wi-Fi follows the start option of the first schedule and the end option of the last one.</string>
-    <string name="help_missed_q">Why didn\'t airplane mode switch?</string>
-    <string name="help_missed_a">Shizuku may not have been running or allowed, or your phone may have been turned off. With Conservative behavior, the app doesn\'t retry missed schedule changes. If notifications are enabled, you\'ll receive an alert instead.</string>
-    <string name="help_missed_a_sui">Sui may not have been authorized, or your phone may have been turned off. With Conservative behavior, the app doesn\'t retry missed schedule changes. If notifications are enabled, you\'ll receive an alert instead.</string>
-    <string name="help_missed_a_root">Root access may not have been granted, or your phone may have been turned off. With Conservative behavior, the app doesn\'t retry missed schedule changes. If notifications are enabled, you\'ll receive an alert instead.</string>
+    <string name="help_overlap_a">No. Only one schedule can run at a time. Back-to-back schedules merge into one continuous window, keeping airplane mode on between them. Wi-Fi uses the first schedule\'s start option and the last schedule\'s end option.</string>
+    <string name="help_missed_q">Why did airplane mode fail to switch?</string>
+    <string name="help_missed_a">Shizuku may not have been running or allowed, or the phone may have been off. With Conservative behavior, missed switches are not retried; if notifications are enabled, you will get an alert instead.</string>
+    <string name="help_missed_a_sui">Sui access may not have been allowed, or the phone may have been off. With Conservative behavior, missed switches are not retried; if notifications are enabled, you will get an alert instead.</string>
+    <string name="help_missed_a_root">Root access may not have been allowed, or the phone may have been off. With Conservative behavior, missed switches are not retried; if notifications are enabled, you will get an alert instead.</string>
     <!-- Shown below Android 12 only. -->
     <string name="help_late_q">Why did a schedule start late?</string>
-    <string name="help_late_a">Battery optimization may delay schedules by up to 2 hours if you don\'t open the app often. Try disabling battery optimization for Airplane Scheduler.</string>
+    <string name="help_late_a">Battery optimization can delay schedules by up to 2 hours if the app is rarely opened. Disable battery optimization for Airplane Scheduler to prevent delays.</string>
     <string name="help_shizuku_stopped_q">Why does Shizuku keep stopping?</string>
-    <string name="help_shizuku_stopped_a">Shizuku stops when your phone restarts. If notifications are enabled, you\'ll receive a warning one hour before a schedule starts.</string>
+    <string name="help_shizuku_stopped_a">Shizuku stops whenever your phone restarts. With notifications enabled, you will get a warning one hour before a schedule starts.</string>
     <!-- Added to the answer above below Android 11, which lacks wireless debugging. -->
     <string name="help_shizuku_stopped_legacy">On this Android version, Shizuku can only be started using a computer or root.</string>
 
-    <string name="shizuku_missing_title">Shizuku isn\'t installed</string>
-    <string name="shizuku_missing_text">Schedules can\'t work without Shizuku or root.</string>
-    <string name="shizuku_offline_title">Shizuku isn\'t running</string>
-    <string name="shizuku_offline_text">Restart Shizuku so schedules can work.</string>
+    <string name="shizuku_missing_title">Shizuku is not installed</string>
+    <string name="shizuku_missing_text">Schedules cannot run without Shizuku or root.</string>
+    <string name="shizuku_offline_title">Shizuku is not running</string>
+    <string name="shizuku_offline_text">Start Shizuku so schedules can run.</string>
     <string name="shizuku_permission_title">Allow access in Shizuku</string>
     <string name="shizuku_permission_text">Access was denied too many times. Open Shizuku and allow Airplane Scheduler.</string>
     <string name="shizuku_open">Open Shizuku</string>
@@ -226,7 +224,7 @@
     <string name="sui_permission_title">Allow access in Sui</string>
     <string name="sui_permission_text">Access was denied too many times. Dial *#*#784784#*#* to open Sui and allow Airplane Scheduler.</string>
     <string name="root_permission_title">Allow root access</string>
-    <string name="root_permission_text">Root access wasn\'t allowed. Open your root manager (e.g. Magisk) and allow Airplane Scheduler.</string>
+    <string name="root_permission_text">Root access was not allowed. Open your root manager (such as Magisk) and allow Airplane Scheduler.</string>
 
     <string name="channel_schedules">Schedules</string>
     <string name="channel_problems">Problems</string>
@@ -237,9 +235,9 @@
     <string name="notification_ends_at">Ends at %1$s</string>
     <string name="notification_starts_at">Starts at %1$s</string>
     <string name="notification_resumes_at">Resumes at %1$s</string>
-    <!-- %2$s is a reason below, as in "Could miss the 11:00 PM start because Shizuku isn’t running." -->
-    <string name="notification_could_miss">Could miss the %1$s start because %2$s.</string>
-    <string name="notification_missed_start_because">Schedule missed the start because %1$s.</string>
+    <!-- %2$s is a reason below, as in "May miss the 11:00 PM start because Shizuku is not running." -->
+    <string name="notification_could_miss">May miss the %1$s start because %2$s.</string>
+    <string name="notification_missed_start_because">Missed start because %1$s.</string>
     <string name="notification_no_action_because">No action taken because %1$s.</string>
     <string name="notification_retry">Retry</string>
     <string name="notification_turn_off">Turn off airplane mode</string>
@@ -247,23 +245,23 @@
     <string name="notification_failed_both">Failed to turn off airplane mode and turn on Wi-Fi.</string>
     <string name="notification_failed_airplane">Failed to turn off airplane mode.</string>
     <string name="notification_failed_wifi">Failed to turn on Wi-Fi.</string>
-    <string name="notification_missed_start">Schedule missed the start.</string>
-    <string name="notification_missed_start_no_action">Schedule missed the start. Airplane mode is off.</string>
-    <string name="notification_airplane_was_on">Airplane mode was on before the schedule.</string>
+    <string name="notification_missed_start">Missed start.</string>
+    <string name="notification_missed_start_no_action">Missed start. Airplane mode is off.</string>
+    <string name="notification_airplane_was_on">Airplane mode was already on.</string>
     <string name="notification_airplane_turned_off">Airplane mode was turned off during the schedule.</string>
     <string name="notification_airplane_stays_on">Airplane mode was turned on during the schedule.</string>
     <string name="notification_airplane_off">Airplane mode turned off.</string>
-    <string name="notification_both_were_set">Airplane mode and Wi-Fi were manually set before the schedule. No action taken.</string>
-    <string name="notification_wifi_was_off">Wi-Fi was off before the schedule.</string>
+    <string name="notification_both_were_set">Airplane mode and Wi-Fi were already set. No action taken.</string>
+    <string name="notification_wifi_was_off">Wi-Fi was already off.</string>
     <string name="notification_wifi_back_on">Wi-Fi turned on.</string>
-    <string name="notification_missed_end">Schedule missed the end. No action taken.</string>
+    <string name="notification_missed_end">Missed end. No action taken.</string>
     <!-- Follows a reason why a schedule could not switch, with Strict behavior. -->
-    <string name="notification_catches_up">Catches up when possible.</string>
+    <string name="notification_catches_up">Will catch up when possible.</string>
 
-    <!-- Reasons that end a sentence, as in "No action taken because Shizuku isn’t running." -->
-    <string name="reason_shizuku_missing">Shizuku isn\'t installed</string>
-    <string name="reason_shizuku_offline">Shizuku isn\'t running</string>
-    <string name="reason_shizuku_permission">Shizuku access isn\'t allowed</string>
-    <string name="reason_sui_permission">Sui access isn\'t allowed</string>
-    <string name="reason_root_permission">root access isn\'t allowed</string>
+    <!-- Reasons that end a sentence, as in "No action taken because Shizuku is not running." -->
+    <string name="reason_shizuku_missing">Shizuku is not installed</string>
+    <string name="reason_shizuku_offline">Shizuku is not running</string>
+    <string name="reason_shizuku_permission">Shizuku access is not allowed</string>
+    <string name="reason_sui_permission">Sui access is not allowed</string>
+    <string name="reason_root_permission">root access is not allowed</string>
 </resources>

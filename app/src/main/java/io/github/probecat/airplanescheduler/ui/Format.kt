@@ -107,6 +107,10 @@ class Format(val is24Hour: Boolean, val locale: Locale, private val strings: Str
     fun skipped(schedule: Schedule, date: LocalDate, now: LocalDateTime): String {
         if (schedule.overrides[date] is WindowOverride.EndedEarly) return endedEarly(schedule, date, now)
         val next = ScheduleResolver.nextWindow(schedule, now) ?: return strings.get(R.string.skipped)
+        return skippedUntil(next, now)
+    }
+
+    fun skippedUntil(next: LocalDateTime, now: LocalDateTime): String {
         val day = if (next.toLocalDate() == now.toLocalDate()) {
             time(next)
         } else {
