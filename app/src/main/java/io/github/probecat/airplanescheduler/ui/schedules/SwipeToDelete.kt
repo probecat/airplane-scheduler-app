@@ -80,5 +80,5 @@ internal fun SwipeToDelete(onDelete: () -> Unit, modifier: Modifier = Modifier, 
     }
 }
 
-private const val SWIPE_DELETE = 0.4f
+private const val SWIPE_DELETE = 0.35f
 private val SWIPE_MAX_REACH = 160.dp
