@@ -8,13 +8,17 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.probecat.airplanescheduler.R
+import io.github.probecat.airplanescheduler.data.Schedule
+import io.github.probecat.airplanescheduler.ui.rememberFormat
+import java.time.LocalDate
 
 @Composable
-fun DeleteDialog(onClose: () -> Unit, onDelete: () -> Unit) {
+fun DeleteDialog(schedule: Schedule, onClose: () -> Unit, onDelete: () -> Unit) {
+    val label = rememberFormat().label(schedule, LocalDate.now())
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.delete_title)) },
-        text = { Text(stringResource(R.string.delete_text)) },
+        text = { Text(stringResource(R.string.delete_text, label)) },
         confirmButton = {
             TextButton(
                 onClick = {

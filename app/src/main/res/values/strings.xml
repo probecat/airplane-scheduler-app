@@ -120,7 +120,7 @@
     <string name="sheet_discard_title">Discard changes?</string>
     <string name="sheet_discard_text">Your changes will not be saved.</string>
     <string name="delete_title">Delete schedule?</string>
-    <string name="delete_text">This cannot be undone.</string>
+    <string name="delete_text">This will permanently delete schedule %1$s and can’t be undone.</string>
     <string name="sheet_same_times">Start and end times cannot be the same</string>
     <!-- %1$s is a length, as in "Duration: 8 h". -->
     <string name="sheet_lasts">Duration: %1$s</string>

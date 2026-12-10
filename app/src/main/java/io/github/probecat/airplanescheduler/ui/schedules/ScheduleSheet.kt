@@ -232,7 +232,7 @@ private fun ScheduleSheetContent(
         )
     }
 
-    if (deleting) DeleteDialog(onClose = { deleting = false }, onDelete = { close { onDelete(initial) } })
+    if (deleting) DeleteDialog(initial, onClose = { deleting = false }, onDelete = { close { onDelete(initial) } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

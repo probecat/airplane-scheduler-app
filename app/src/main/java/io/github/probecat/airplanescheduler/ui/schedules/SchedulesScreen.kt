@@ -178,11 +178,8 @@ private fun rememberEditing(opening: Long?, schedules: List<Schedule>, onOpen: (
 @Composable
 private fun rememberDeleteAsk(schedules: List<Schedule>, onDelete: (Schedule) -> Unit): MutableState<Long?> {
     val deleting = rememberSaveable { mutableStateOf<Long?>(null) }
-    deleting.value?.let { id ->
-        DeleteDialog(
-            onClose = { deleting.value = null },
-            onDelete = { schedules.find { it.id == id }?.let(onDelete) },
-        )
+    schedules.find { it.id == deleting.value }?.let { schedule ->
+        DeleteDialog(schedule, onClose = { deleting.value = null }, onDelete = { onDelete(schedule) })
     }
     return deleting
 }
