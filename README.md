@@ -2,7 +2,7 @@
 
 # Airplane Scheduler
 
-<img src=".github/assets/icon.svg" alt="" align="left" width="180">
+<img src=".github/assets/icon-rounded.svg" alt="" align="left" width="135">
 
 Automatically switch airplane mode on a schedule.
 
