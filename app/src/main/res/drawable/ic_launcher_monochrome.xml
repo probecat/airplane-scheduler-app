@@ -8,47 +8,34 @@
     <group
         android:translateX="128"
         android:translateY="128">
+        <path
+            android:pathData="M160,150 H352 A106,106 0 0 1 352,362 H160 A106,106 0 0 1 160,150 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="13" />
+        <!-- Dimmed like the colored icon's inactive Wi-Fi. -->
+        <path
+            android:pathData="M109.6,246.6 A64,64 0 0 1 210.4,246.6 M132.4,264.5 A35,35 0 0 1 187.6,264.5"
+            android:strokeAlpha="0.4"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="16.5" />
+        <path
+            android:fillAlpha="0.4"
+            android:fillColor="#FFFFFF"
+            android:pathData="M148.5,287 a11.5,11.5 0 1 0 23,0 a11.5,11.5 0 1 0 -23,0 Z" />
         <group
-            android:pivotX="256"
-            android:pivotY="260"
-            android:scaleX="1.02"
-            android:scaleY="1.02"
-            android:translateY="-4">
-            <path
-                android:pathData="M158,158 H354 A94,94 0 0 1 354,346 H158 A94,94 0 0 1 158,158 Z"
-                android:strokeColor="#FFFFFF"
-                android:strokeWidth="13" />
-            <group>
-                <!-- Leaves a gap on both sides of the slash. -->
-                <clip-path android:pathData="M-117.77,497.59 L319.15,86.38 L113.54,-132.08 L-323.38,279.13 Z M-95.15,521.62 L341.77,110.41 L547.38,328.87 L110.46,740.08 Z" />
-                <path
-                    android:pathData="M116,240 a66,66 0 0 1 94,0 M136,263 a38,38 0 0 1 54,0"
-                    android:strokeColor="#FFFFFF"
-                    android:strokeLineCap="round"
-                    android:strokeWidth="18" />
+            android:scaleX="0.16"
+            android:scaleY="0.16"
+            android:translateX="352"
+            android:translateY="252">
+            <group
+                android:translateX="-480"
+                android:translateY="484">
+                <!-- The knob, with the plane punched out of it. -->
                 <path
                     android:fillColor="#FFFFFF"
-                    android:pathData="M151,290 a12,12 0 1 0 24,0 a12,12 0 1 0 -24,0 Z" />
-            </group>
-            <path
-                android:pathData="M112,304 L214,208"
-                android:strokeColor="#FFFFFF"
-                android:strokeLineCap="round"
-                android:strokeWidth="16" />
-            <group
-                android:scaleX="0.14"
-                android:scaleY="0.14"
-                android:translateX="354"
-                android:translateY="252">
-                <group
-                    android:translateX="-480"
-                    android:translateY="484">
-                    <!-- The knob, with the plane punched out of it. -->
-                    <path
-                        android:fillColor="#FFFFFF"
-                        android:fillType="evenOdd"
-                        android:pathData="M-77.1429,-484 a557.1429,557.1429 0 1 0 1114.2857,0 a557.1429,557.1429 0 1 0 -1114.2857,0 Z M411.15-421.46 155.46-318.92q-20.15 8.07-37.8-3.92Q100-334.83 100-356.34v-18.2q0-9.92 4.49-18.88 4.5-8.96 12.67-14.66l293.99-206.3v-176.77q0-28.4 20.23-48.63Q451.6-860 479.99-860t48.62 20.22q20.24 20.23 20.24 48.63v176.77l293.99 206.3q8.17 5.7 12.67 14.66 4.49 8.96 4.49 18.88v18.2q0 21.51-17.66 33.5-17.65 11.99-37.8 3.92L548.85-421.46v158.61l103 72.39q6.55 4.88 10.23 11.79 3.69 6.92 3.69 15.05v19q0 16.54-13.23 26.54t-29.39 5.16L480-156.16l-143.15 43.24q-16.16 4.84-29.39-5.16t-13.23-26.54v-19.11q0-7.96 3.69-14.9 3.68-6.94 10.23-11.83l103-72.39v-158.61Z" />
-                </group>
+                    android:fillType="evenOdd"
+                    android:pathData="M-70,-459 a550,550 0 1 0 1100,0 a550,550 0 1 0 -1100,0 Z M411.15-421.46 155.46-318.92q-20.15 8.07-37.8-3.92Q100-334.83 100-356.34v-18.2q0-9.92 4.49-18.88 4.5-8.96 12.67-14.66l293.99-206.3v-176.77q0-28.4 20.23-48.63Q451.6-860 479.99-860t48.62 20.22q20.24 20.23 20.24 48.63v176.77l293.99 206.3q8.17 5.7 12.67 14.66 4.49 8.96 4.49 18.88v18.2q0 21.51-17.66 33.5-17.65 11.99-37.8 3.92L548.85-421.46v158.61l103 72.39q6.55 4.88 10.23 11.79 3.69 6.92 3.69 15.05v19q0 16.54-13.23 26.54t-29.39 5.16L480-156.16l-143.15 43.24q-16.16 4.84-29.39-5.16t-13.23-26.54v-19.11q0-7.96 3.69-14.9 3.68-6.94 10.23-11.83l103-72.39v-158.61Z" />
             </group>
         </group>
     </group>
