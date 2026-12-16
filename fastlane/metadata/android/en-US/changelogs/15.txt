@@ -1,0 +1,3 @@
+Minor release to address a strict mode bug. Also:
+• Changed app logo to be less distracting.
+• Several under-the-hood reliability improvements.
